@@ -15,8 +15,8 @@ comportement :
   html     page HTML à la place du JSON (pare-feu, page d'erreur)
   plein    max_connections 1 appliqué : un 2e flux simultané reçoit un 403
   coupe    un film ou épisode demandé sans Range est coupé au milieu du
-           fichier ; une requête avec Range (reprise) aboutit. Un flux du
-           direct est coupé au bout de 15 s
+           fichier ; une requête avec Range (reprise) aboutit ; un replay
+           aussi. Un flux du direct est coupé au bout de 15 s
   sansguide  guide des programmes vide
   sansarchive  aucune chaîne n'a de replay (tv_archive 0)
   403, 429, 500…  ce code HTTP à chaque requête
