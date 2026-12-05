@@ -14,6 +14,7 @@ final class Channel {
     this.logo,
     this.epgChannelId,
     this.categoryId,
+    this.archiveDays = 0,
   });
 
   /// `stream_id`, en texte comme les autres ids.
@@ -29,6 +30,9 @@ final class Channel {
   /// Lien avec le guide des programmes (`channel@id` du XML) ; souvent absent.
   final String? epgChannelId;
   final String? categoryId;
+
+  /// Jours d'archive (`tv_archive_duration`) ; 0 = pas de replay.
+  final int archiveDays;
 }
 
 /// Chaînes d'une réponse de `get_live_streams`, triées par `num` (tri stable,
@@ -74,5 +78,14 @@ Channel? _channel(Map<String, Object?> map) {
     logo: asUrl(map['stream_icon']),
     epgChannelId: asId(map['epg_channel_id']),
     categoryId: asId(map['category_id']),
+    archiveDays: _archiveDays(map),
   );
+}
+
+/// `tv_archive_duration` (entier ou texte) d'une chaîne à archive ; une
+/// archive sans durée lisible ne compte pas (prudence).
+int _archiveDays(Map<String, Object?> map) {
+  if (asBool(map['tv_archive']) != true) return 0;
+  final days = asInt(map['tv_archive_duration']) ?? 0;
+  return days > 0 ? days : 0;
 }

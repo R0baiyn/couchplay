@@ -107,6 +107,43 @@ void main() {
     test('réponse qui n’est pas une liste : aucune chaîne', () {
       expect(parseChannels('{}'), isEmpty);
     });
+
+    test('archive : durée en texte ou en nombre, sinon aucune', () {
+      final cases = <(Object?, Object?, int)>[
+        (1, '3', 3),
+        ('1', 3, 3),
+        (1, 3.0, 3),
+        (1, 0, 0),
+        (1, '0', 0),
+        (1, null, 0),
+        (1, 'trois', 0),
+        (1, '', 0),
+        (1, -2, 0),
+        (1, [], 0),
+        (0, 3, 0),
+        ('0', '3', 0),
+        (null, 3, 0),
+      ];
+      for (final (archive, duration, days) in cases) {
+        final [channel] = parse([
+          {
+            'stream_id': 1,
+            'name': 'A',
+            'tv_archive': ?archive,
+            'tv_archive_duration': ?duration,
+          },
+        ]);
+        expect(channel.archiveDays, days, reason: '$archive, $duration');
+      }
+    });
+  });
+
+  test('archive de la fixture : texte et nombre', () {
+    final channels = {for (final c in parseChannels(streams)) c.id: c};
+    expect(channels['9001']!.archiveDays, 10);
+    expect(channels['9002']!.archiveDays, 3);
+    expect(channels['9011']!.archiveDays, 2);
+    expect(channels['9003']!.archiveDays, 0);
   });
 
   test('catégories du direct : même décodage que les films', () {
