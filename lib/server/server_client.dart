@@ -303,6 +303,43 @@ final class ServerClient {
 
   static String _two(int n) => n.toString().padLeft(2, '0');
 
+  /// Où mène [url] : la `Location` de sa redirection, résolue contre [url],
+  /// sinon [url] elle-même. L'adresse d'un replay redirige vers un autre
+  /// hôte (`Docs/REPLAY.md` point 3) : la redirection est lue ici, par ce
+  /// client (DNS de Cloudflare), pas suivie par le lecteur, qui renverrait
+  /// l'en-tête `Host` du serveur à l'autre hôte (D-103). Le corps n'est
+  /// jamais lu : la réponse est fermée tout de suite, le compte n'a qu'une
+  /// connexion. Mêmes erreurs que [fetch] ; ni la `Location` ni son jeton
+  /// ne sont journalisés.
+  Future<Uri> redirectTarget(Uri url) async {
+    await _waitTurn();
+    final close = CancelToken();
+    final Response<ResponseBody> response;
+    try {
+      response = await _dio.getUri<ResponseBody>(
+        url,
+        cancelToken: close,
+        options: Options(
+          followRedirects: false,
+          responseType: ResponseType.stream,
+        ),
+      );
+    } on DioException catch (e) {
+      throw _failure(url, e);
+    }
+    // Seule l'annulation ferme la connexion chez dio ; l'erreur qu'elle
+    // pose sur le corps est ignorée.
+    response.data?.stream.listen(null, onError: (Object _) {});
+    close.cancel();
+    final status = response.statusCode ?? 0;
+    final location = response.headers.value('location');
+    if (status >= 300 && status < 400 && location != null) {
+      return url.resolve(location);
+    }
+    if (status == 200 || status == 206) return url;
+    _refuse(url, status, '');
+  }
+
   Uri _stream(String path, String file, {String before = ''}) {
     final credentials = [username, password].map(Uri.encodeComponent).join('/');
     return Uri.parse(

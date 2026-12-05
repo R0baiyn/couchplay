@@ -200,9 +200,12 @@ final class CloudflareHttpOverrides extends HttpOverrides {
 /// résolveur. En HTTPS, l'URL reste telle quelle (certificat au nom de
 /// l'hôte).
 ///
-/// `ponytail:` une redirection du serveur vers un autre hôte est suivie par
-/// mpv avec le DNS du système ; à traiter si un fournisseur redirige les
-/// flux vers un nom bloqué.
+/// Un replay redirige vers un autre hôte : sa redirection est lue avant
+/// d'arriver ici (`ServerClient.redirectTarget`, D-103).
+///
+/// `ponytail:` pour un film ou le direct, une redirection vers un autre hôte
+/// serait suivie par mpv avec le DNS du système et l'en-tête `Host` du
+/// serveur ; passer par `redirectTarget` si un fournisseur le fait.
 Future<(Uri, Map<String, String>)> resolveForPlayer(Uri url) async {
   if (url.scheme != 'http' || InternetAddress.tryParse(url.host) != null) {
     return (url, const <String, String>{});

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:couchplay/logging.dart';
@@ -425,6 +426,95 @@ void main() {
         redact(url),
         'http://***/timeshift/***/***/60/2026-12-04:20-00/9001.ts',
       );
+    });
+  });
+
+  group('redirection d\'un replay (D-103)', () {
+    final start = Uri.parse(
+      'http://example.com/timeshift/u/p/45/2026-12-04:20-00/9001.ts', // pre-push:allow : valeur de test fictive
+    );
+
+    /// Répond [status] avec la `Location` [location] ; le corps ne finit
+    /// jamais : le lire ferait attendre le test. [closed] dit s'il a été
+    /// abandonné.
+    ({FakeAdapter adapter, bool Function() closed}) answer(
+      int status, [
+      String? location,
+    ]) {
+      var closed = false;
+      final adapter = FakeAdapter(
+        (_) async => ResponseBody(
+          StreamController<Uint8List>(onCancel: () => closed = true).stream,
+          status,
+          headers: {
+            'location': ?(location == null ? null : [location]),
+          },
+        ),
+      );
+      return (adapter: adapter, closed: () => closed);
+    }
+
+    for (final (name, location) in [
+      ('vers un nom', 'http://flux.example.net:8080/t/v2.1.ab12/9001.ts'),
+      ('vers une IP', 'http://192.0.2.9/t/v2.1.ab12/9001.ts'),
+    ]) {
+      test('302 $name : la `Location`, sans suivre ni lire le corps', () async {
+        final (:adapter, :closed) = answer(302, location);
+        final target = await _client(adapter).redirectTarget(start);
+        expect(target, Uri.parse(location));
+        expect(adapter.last!.uri, start);
+        expect(adapter.last!.followRedirects, isFalse);
+        expect(adapter.last!.headers['User-Agent'], 'TestAgent/1.0');
+        // dio ferme la connexion au tour suivant de l'annulation.
+        await Future<void>.delayed(Duration.zero);
+        expect(closed(), isTrue);
+      });
+    }
+
+    test('`Location` relative : résolue contre l\'adresse de départ', () async {
+      final (:adapter, closed: _) = answer(302, '/t/v2.1.ab12/9001.ts');
+      expect(
+        await _client(adapter).redirectTarget(start),
+        Uri.parse('http://example.com/t/v2.1.ab12/9001.ts'),
+      );
+    });
+
+    test(
+      '200 direct : l\'adresse de départ, corps fermé sans être lu',
+      () async {
+        final (:adapter, :closed) = answer(200);
+        expect(await _client(adapter).redirectTarget(start), start);
+        await Future<void>.delayed(Duration.zero);
+        expect(closed(), isTrue);
+      },
+    );
+
+    test('erreur réseau ou refus : les erreurs de l\'API, journal sans '
+        'identifiants ni jeton', () async {
+      final lines = <String>[];
+      final original = debugPrint;
+      debugPrint = (message, {wrapWidth}) => lines.add('$message');
+      addTearDown(() => debugPrint = original);
+      final client = _client(
+        FakeAdapter.failing(DioExceptionType.connectionError),
+      );
+      await expectLater(
+        client.redirectTarget(start),
+        throwsA(isA<ServerUnreachable>()),
+      );
+      await expectLater(
+        _client(answer(404).adapter).redirectTarget(start),
+        throwsA(isA<InvalidResponse>()),
+      );
+      await _client(
+        answer(302, 'http://flux.example.net/t/v2.1.ab12/9001.ts').adapter,
+      ).redirectTarget(start);
+      expect(lines, isNotEmpty);
+      for (final line in lines) {
+        expect(line, isNot(contains('example')), reason: line);
+        expect(line, isNot(contains('ab12')), reason: line);
+        expect(line, isNot(contains('/u/p/')), reason: line);
+      }
     });
   });
 }
