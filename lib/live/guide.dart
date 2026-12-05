@@ -185,7 +185,8 @@ var guideReadsInThisIsolate = 0;
 
 /// Lit un guide XMLTV en flux, sans le garder en mémoire : seuls les
 /// programmes des chaînes [channels] qui finissent après « [now] − 2 h »
-/// sont gardés. Lève [FormatException] si ce n'est pas un guide complet
+/// sont gardés ; pour une chaîne à archive ([archiveDays] : jours par id du
+/// guide), après « [now] − ses jours d'archive » (D-098). Lève [FormatException] si ce n'est pas un guide complet
 /// (jusqu'à `</tv>`). La DTD n'est jamais lue.
 ///
 /// Fonction de premier niveau : appelée dans un isolate, le guide d'un
@@ -193,6 +194,7 @@ var guideReadsInThisIsolate = 0;
 Future<Guide> readGuide(
   Stream<List<int>> bytes, {
   required Set<String> channels,
+  Map<String, int> archiveDays = const {},
   required DateTime now,
 }) async {
   guideReadsInThisIsolate++;
@@ -211,7 +213,12 @@ Future<Guide> readGuide(
   if (!reader.complete) throw const FormatException('Guide incomplet');
   return Guide(
     channels: channels,
-    programmes: reader.programmes(now.subtract(const Duration(hours: 2))),
+    programmes: reader.programmes(
+      (id) => now.subtract(switch (archiveDays[id]) {
+        final days? when days > 0 => Duration(days: days),
+        _ => const Duration(hours: 2),
+      }),
+    ),
   );
 }
 
@@ -219,8 +226,14 @@ Future<Guide> readGuide(
 Future<Guide> readGuideFile(
   String path, {
   required Set<String> channels,
+  Map<String, int> archiveDays = const {},
   required DateTime now,
-}) => readGuide(File(path).openRead(), channels: channels, now: now);
+}) => readGuide(
+  File(path).openRead(),
+  channels: channels,
+  archiveDays: archiveDays,
+  now: now,
+);
 
 /// Programme tel que lu, avant de résoudre les fins absentes.
 typedef _Raw = ({DateTime start, DateTime? stop, String title, String? desc});
@@ -320,10 +333,11 @@ final class _GuideReader {
   /// Par chaîne, programmes triés ; un programme sans fin finit au début du
   /// suivant, un chevauchement aussi (le suivant l'emporte), et de deux
   /// programmes au même début, le dernier du fichier reste. Seuls ceux qui
-  /// finissent après [cutoff] sont gardés.
-  Map<String, List<Programme>> programmes(DateTime cutoff) => {
+  /// finissent après le [cutoff] de leur chaîne sont gardés.
+  Map<String, List<Programme>> programmes(DateTime Function(String) cutoff) => {
     for (final MapEntry(key: id, value: raw) in _raw.entries)
-      if (_resolve(raw, cutoff) case final list when list.isNotEmpty) id: list,
+      if (_resolve(raw, cutoff(id)) case final list when list.isNotEmpty)
+        id: list,
   };
 
   static List<Programme> _resolve(List<_Raw> raw, DateTime cutoff) {

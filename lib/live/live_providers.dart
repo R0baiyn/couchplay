@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show immutable, setEquals;
+import 'package:flutter/foundation.dart' show immutable, mapEquals, setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../accounts/account_files.dart';
@@ -226,20 +226,30 @@ final visibleChannelsProvider = Provider.autoDispose<AsyncValue<List<Channel>>>(
   },
 );
 
-/// Ids du guide (`epg_channel_id`) des chaînes ; égaux si les ids le sont :
-/// un catalogue rechargé à l'identique ne relit pas le guide.
+/// Ids du guide (`epg_channel_id`) des chaînes et jours d'archive de
+/// celles qui en ont ; égaux si les deux le sont : un catalogue rechargé à
+/// l'identique ne relit pas le guide.
 @immutable
 final class _GuideChannels {
-  const _GuideChannels(this.ids);
+  const _GuideChannels(this.ids, this.archiveDays);
 
   final Set<String> ids;
 
-  @override
-  bool operator ==(Object other) =>
-      other is _GuideChannels && setEquals(other.ids, ids);
+  /// Par id du guide, les jours d'archive les plus longs des chaînes qui le
+  /// partagent (D-098 : passé gardé dans le cache).
+  final Map<String, int> archiveDays;
 
   @override
-  int get hashCode => Object.hashAllUnordered(ids);
+  bool operator ==(Object other) =>
+      other is _GuideChannels &&
+      setEquals(other.ids, ids) &&
+      mapEquals(other.archiveDays, archiveDays);
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAllUnordered(ids),
+    Object.hashAllUnordered(archiveDays.entries.map((e) => (e.key, e.value))),
+  );
 }
 
 /// Toutes les chaînes du catalogue, visibles ou non : le filtre des
@@ -258,9 +268,15 @@ final _guideChannelsProvider = Provider.autoDispose<_GuideChannels?>((ref) {
       ?.value
       .channels;
   if (channels == null) return null;
+  final archiveDays = <String, int>{};
+  for (final Channel(:epgChannelId, archiveDays: days) in channels) {
+    if (epgChannelId != null && days > (archiveDays[epgChannelId] ?? 0)) {
+      archiveDays[epgChannelId] = days;
+    }
+  }
   return _GuideChannels({
     for (final channel in channels) ?channel.epgChannelId,
-  });
+  }, archiveDays);
 });
 
 /// Guide des chaînes du catalogue. Ne finit jamais en erreur : sans guide
@@ -289,7 +305,7 @@ class GuideNotifier extends AsyncNotifier<Loaded<Guide>> {
     final channels = ref.watch(_guideChannelsProvider);
     if (channels == null) return const Loaded(Guide.empty);
     final repository = ref.watch(guideRepositoryProvider);
-    final loaded = await _loadGuide(repository, channels.ids);
+    final loaded = await _loadGuide(repository, channels);
     if (loaded != null) {
       if (ref.mounted) _scheduleReload(loaded);
       return loaded;
@@ -308,7 +324,7 @@ class GuideNotifier extends AsyncNotifier<Loaded<Guide>> {
     final channels = ref.read(_guideChannelsProvider);
     if (channels == null) return;
     final repository = ref.read(guideRepositoryProvider);
-    final loaded = await _loadGuide(repository, channels.ids, refresh: true);
+    final loaded = await _loadGuide(repository, channels, refresh: true);
     if (loaded == null || !ref.mounted) return;
     state = AsyncData(loaded);
     _scheduleReload(loaded);
@@ -333,11 +349,15 @@ class GuideNotifier extends AsyncNotifier<Loaded<Guide>> {
 /// `null` si le guide n'a pas pu être lu (une ligne de journal).
 Future<Loaded<Guide>?> _loadGuide(
   GuideRepository repository,
-  Set<String> channels, {
+  _GuideChannels channels, {
   bool refresh = false,
 }) async {
   try {
-    return await repository.guide(channels, refresh: refresh);
+    return await repository.guide(
+      channels.ids,
+      archiveDays: channels.archiveDays,
+      refresh: refresh,
+    );
   } on Exception catch (e) {
     // Les messages des erreurs du serveur ne contiennent ni URL ni
     // identifiants ; des autres, seul le type.

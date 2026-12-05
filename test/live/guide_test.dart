@@ -29,6 +29,7 @@ String _programme(
 Future<Guide> _read(
   String xml, {
   Set<String> channels = const {'a.fr', 'b.fr'},
+  Map<String, int> archiveDays = const {},
   int chunk = 7,
 }) {
   final bytes = utf8.encode(xml);
@@ -38,6 +39,7 @@ Future<Guide> _read(
         bytes.sublist(i, (i + chunk).clamp(0, bytes.length)),
     ]),
     channels: channels,
+    archiveDays: archiveDays,
     now: _now,
   );
 }
@@ -174,6 +176,23 @@ void main() {
         ),
       );
       expect(_titles(guide), ['Récent', 'Dans 3 jours']);
+    });
+
+    test('fenêtre par chaîne : à archive, passé gardé jusqu’à sa '
+        'profondeur ; sans archive, − 2 h', () async {
+      // Fini 20 h avant (programme d’hier) et 2 jours avant.
+      String old(String channel) =>
+          '${_programme('20261123160000 +0100', '20261123170000 +0100', 'Hier', channel: channel)}'
+          '${_programme('20261122160000 +0100', '20261122170000 +0100', 'Avant-hier', channel: channel)}'
+          '${_programme('20261124130000 +0100', '20261124140000 +0100', 'En cours', channel: channel)}';
+      final guide = await _read(
+        _xml('${old('a.fr')}${old('b.fr')}${old('c.fr')}'),
+        channels: {'a.fr', 'b.fr', 'c.fr'},
+        archiveDays: {'a.fr': 1, 'b.fr': 3, 'c.fr': 0},
+      );
+      expect(_titles(guide), ['Hier', 'En cours']);
+      expect(_titles(guide, 'b.fr'), ['Avant-hier', 'Hier', 'En cours']);
+      expect(_titles(guide, 'c.fr'), ['En cours']);
     });
 
     test('stop absent : fin = début du suivant ; le dernier sans fin écarté', () async {

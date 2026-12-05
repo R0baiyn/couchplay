@@ -123,6 +123,27 @@ void main() {
     expect(loaded.value.programmes.keys, unorderedEquals(['c0.fr', 'c1.fr']));
   });
 
+  test('chaîne à archive : son passé mis en cache et relu ; un cache '
+      'd’avant (sans ce passé) sert tel quel jusqu’à ses 24 h', () async {
+    // Ancien cache : écrit sans jours d'archive, coupé à − 2 h.
+    await repository().guide({'c0.fr'});
+    final old = await repository().guide({'c0.fr'}, archiveDays: {'c0.fr': 2});
+    expect(server.calls, 1);
+    expect(old.value.programmes['c0.fr'], hasLength(25));
+
+    final loaded = await repository().guide(
+      {'c0.fr', 'c1.fr'},
+      archiveDays: {'c0.fr': 2},
+      refresh: true,
+    );
+    // Les 34 programmes commencent à − 25 h : tous gardés pour c0.
+    expect(loaded.value.programmes['c0.fr'], hasLength(34));
+    expect(loaded.value.programmes['c1.fr'], hasLength(25));
+    final cached = await repository().guide({'c0.fr'});
+    expect(server.calls, 2);
+    expect(cached.value.programmes['c0.fr'], hasLength(34));
+  });
+
   test('une chaîne de plus que le cache : retéléchargé', () async {
     await repository().guide({'c0.fr'});
     final loaded = await repository().guide({'c0.fr', 'c1.fr'});
