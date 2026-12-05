@@ -17,6 +17,7 @@ class CategoryList extends StatelessWidget {
     required this.selectedId,
     required this.onSelect,
     required this.tileKey,
+    this.leading,
   });
 
   final List<Category> categories;
@@ -25,6 +26,9 @@ class CategoryList extends StatelessWidget {
 
   /// Key d'une ligne, donnée par l'écran (D-048).
   final Key Function(String id) tileKey;
+
+  /// Icône devant une ligne, donnée par l'écran (`null` : aucune).
+  final Widget? Function(String id)? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +39,7 @@ class CategoryList extends StatelessWidget {
           final category = categories[index];
           return ListTile(
             key: tileKey(category.id),
+            leading: leading?.call(category.id),
             title: FocusRing(child: Text(category.name)),
             selected: category.id == selectedId,
             onTap: () => onSelect(category.id),
@@ -118,6 +123,7 @@ Future<String?> pickCategory(
   required List<Category> categories,
   required String selectedId,
   required Key Function(String id) tileKey,
+  Widget? Function(String id)? leading,
 }) => showModalBottomSheet<String>(
   context: context,
   useSafeArea: true,
@@ -140,6 +146,7 @@ Future<String?> pickCategory(
           key: tileKey(category.id),
           autofocus: current,
           selected: current,
+          leading: leading?.call(category.id),
           title: FocusRing(child: Text(category.name)),
           trailing: current ? const Icon(Icons.check) : null,
           onTap: () => Navigator.pop(context, category.id),

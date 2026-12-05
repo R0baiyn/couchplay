@@ -148,9 +148,11 @@ final liveChannelsProvider = Provider.autoDispose
           );
     });
 
-/// Entrées « Favorites », « Récentes » puis « Replay » en tête du choix de
-/// catégorie de l'onglet TV. Leurs id ne sont pas des nombres : aucune
-/// catégorie du serveur ne les prend.
+/// Entrées « Guide », « Favorites », « Récentes » puis « Replay » en tête du
+/// choix de catégorie de l'onglet TV. Leurs id ne sont pas des nombres :
+/// aucune catégorie du serveur ne les prend. « Guide » n'est pas une
+/// catégorie : elle ouvre la grille de celle affichée (D-098).
+const guideCategory = Category(id: 'guide', name: 'Guide');
 const favoritesCategory = Category(id: 'favorites', name: 'Favorites');
 const recentCategory = Category(id: 'recent', name: 'Récentes');
 const replayCategory = Category(id: 'replay', name: 'Replay');
@@ -206,8 +208,9 @@ List<Channel> _resolved(LiveCatalog catalog, List<SavedChannel> saved) => [
         ),
 ];
 
-/// Catégories de l'onglet TV : « Favorites », « Récentes » puis « Replay »
-/// s'il y en a, puis les visibles.
+/// Catégories de l'onglet TV : « Guide », puis « Favorites », « Récentes »
+/// et « Replay » s'il y en a, puis les visibles. Rien du tout sans catégorie
+/// à montrer (« Guide » seule n'aurait rien à montrer).
 final liveTabCategoriesProvider =
     Provider.autoDispose<AsyncValue<List<Category>>>((ref) {
       final hasFavorites = ref.watch(
@@ -218,16 +221,15 @@ final liveTabCategoriesProvider =
       );
       final hasReplay =
           ref.watch(replayChannelsProvider).value?.isNotEmpty ?? false;
-      return ref
-          .watch(visibleLiveCategoriesProvider)
-          .whenData(
-            (visible) => [
-              if (hasFavorites) favoritesCategory,
-              if (hasRecent) recentCategory,
-              if (hasReplay) replayCategory,
-              ...visible,
-            ],
-          );
+      return ref.watch(visibleLiveCategoriesProvider).whenData((visible) {
+        final all = [
+          if (hasFavorites) favoritesCategory,
+          if (hasRecent) recentCategory,
+          if (hasReplay) replayCategory,
+          ...visible,
+        ];
+        return all.isEmpty ? all : [guideCategory, ...all];
+      });
     });
 
 /// Toutes les chaînes visibles, catégorie après catégorie : pour la

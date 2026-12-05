@@ -36,7 +36,19 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   /// Dernière chaîne affichée par le lecteur : elle reprend le focus.
   String? _watched;
 
-  void _select(String id) => setState(() => _selectedId = id);
+  /// Catégorie choisie ; « Guide » ouvre la grille de celle affichée, sans
+  /// la changer (au retour, le focus revient sur l'entrée).
+  void _select(String id, Category current) {
+    if (id == guideCategory.id) {
+      openGuide(context, current);
+    } else {
+      setState(() => _selectedId = id);
+    }
+  }
+
+  /// Icône des entrées qui ne sont pas des catégories du serveur.
+  static Widget? _categoryIcon(String id) =>
+      id == guideCategory.id ? const Icon(Icons.view_timeline) : null;
 
   /// Chaîne choisie (toucher, clic ou OK) : le lecteur, zapping dans la
   /// liste affichée ; dans « Replay », la page de ses programmes passés.
@@ -80,38 +92,47 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
 
   Future<void> _pickCategory(
     List<Category> categories,
-    String selectedId,
+    Category current,
   ) async {
     final id = await pickCategory(
       context,
       categories: categories,
-      selectedId: selectedId,
+      selectedId: current.id,
       tileKey: (id) => ValueKey('live.categorySheetTile.$id'),
+      leading: _categoryIcon,
     );
-    if (id != null && id != selectedId && mounted) _select(id);
+    if (id != null && id != current.id && mounted) _select(id, current);
   }
 
   @override
   Widget build(BuildContext context) {
     final catalog = ref.watch(liveCatalogProvider);
     final television = ref.watch(televisionProvider);
+    final scheme = Theme.of(context).colorScheme;
     final visible =
         ref.watch(liveTabCategoriesProvider).value ?? const <Category>[];
     // Après un changement de compte ou de filtre, l'ancienne sélection peut
     // avoir disparu : la première catégorie visible la remplace. Jamais
-    // « Replay » : à l'arrivée, une chaîne touchée ouvre le direct.
+    // « Replay » : à l'arrivée, une chaîne touchée ouvre le direct. Jamais
+    // « Guide », qui n'est pas une catégorie.
+    final choices = visible.where((c) => c.id != guideCategory.id);
     final selected =
-        visible.where((c) => c.id == _selectedId).firstOrNull ??
-        visible.where((c) => c.id != replayCategory.id).firstOrNull ??
-        visible.firstOrNull;
+        choices.where((c) => c.id == _selectedId).firstOrNull ??
+        choices.where((c) => c.id != replayCategory.id).firstOrNull ??
+        choices.firstOrNull;
     // Gardée : la première favorite ou la première chaîne regardée ajoute
     // une entrée en tête, sans changer la liste affichée.
     _selectedId = selected?.id ?? _selectedId;
     final actions = [
-      IconButton(
+      // Avec son texte : l'icône seule n'était pas claire (D-098).
+      TextButton.icon(
         key: const ValueKey('live.guide.open'),
-        tooltip: 'Guide des programmes',
+        style: TextButton.styleFrom(
+          backgroundColor: scheme.secondaryContainer,
+          foregroundColor: scheme.onSecondaryContainer,
+        ),
         icon: const Icon(Icons.view_timeline),
+        label: const Text('Guide TV'),
         onPressed: selected == null ? null : () => openGuide(context, selected),
       ),
       IconButton(
@@ -195,8 +216,9 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                       child: CategoryList(
                         categories: visible,
                         selectedId: current.id,
-                        onSelect: _select,
+                        onSelect: (id) => _select(id, current),
                         tileKey: (id) => ValueKey('live.categoryTile.$id'),
+                        leading: _categoryIcon,
                       ),
                     ),
                     const VerticalDivider(width: 1),
@@ -215,7 +237,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                 category: current,
                 refreshing: _refreshing,
                 pickerKey: const ValueKey('live.categoryPicker'),
-                onPick: () => _pickCategory(visible, current.id),
+                onPick: () => _pickCategory(visible, current),
               ),
             ),
           );
