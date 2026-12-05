@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:isolate';
 
+import '../format.dart';
+import '../library/library.dart';
 import '../logging.dart';
 import '../server/json_read.dart';
 import '../server/server_client.dart';
@@ -178,3 +180,69 @@ final class ReplayRepository {
 // paramètres.
 Future<List<Programme>> _parse(String text, DateTime from, DateTime now) =>
     Isolate.run(() => parseReplayProgrammes(text, from: from, now: now));
+
+/// Jours de la page Replay, en minuit local : aujourd'hui, hier… jusqu'au
+/// jour de la limite de l'archive ([archiveDays] jours avant [now]).
+List<DateTime> replayDays(DateTime now, int archiveDays) {
+  final today = _midnight(now);
+  final last = _midnight(now.subtract(Duration(days: archiveDays)));
+  return [
+    // `DateTime(a, m, j - i)` et non `subtract` : un jour de changement
+    // d'heure dure 23 ou 25 h.
+    for (
+      var i = 0, day = today;
+      !day.isBefore(last);
+      i++, day = DateTime(today.year, today.month, today.day - i)
+    )
+      day,
+  ];
+}
+
+DateTime _midnight(DateTime time) {
+  final local = time.toLocal();
+  return DateTime(local.year, local.month, local.day);
+}
+
+/// « Aujourd'hui », « Hier », puis le jour et la date (« mar. 2 déc. »).
+String replayDayLabel(DateTime day, DateTime now) {
+  final today = _midnight(now);
+  if (day == today) return "Aujourd'hui";
+  if (day == DateTime(today.year, today.month, today.day - 1)) return 'Hier';
+  return formatDay(day);
+}
+
+/// Programmes de [all] à montrer pour le jour [day] (minuit local) : ceux
+/// qui commencent ce jour-là et peuvent s'ouvrir en replay, du plus récent
+/// au plus ancien. Le programme en cours, même commencé la veille, est en
+/// tête d'aujourd'hui seulement. Sans heure du serveur (`serverOffset`),
+/// pas d'adresse possible : absent.
+List<Programme> replayProgrammesOfDay(
+  List<Programme> all,
+  DateTime day, {
+  required int archiveDays,
+  required DateTime now,
+}) {
+  final today = day == _midnight(now);
+  return [
+    for (final p in all.reversed)
+      if (p.serverOffset != null &&
+          canOpenReplay(p, archiveDays: archiveDays, now: now) &&
+          (p.stop.isAfter(now) ? today : _midnight(p.start) == day))
+        p,
+  ];
+}
+
+/// Replay de [programme] sur [channel] (D-102). [programme] doit avoir son
+/// `serverOffset` ([replayProgrammesOfDay] n'en montre pas d'autre).
+PlayItem replayItem(Channel channel, Programme programme) => PlayItem.replay(
+  id: channel.id,
+  name: channel.name,
+  poster: channel.logo,
+  replay: ReplaySlot(
+    programme: programme.title,
+    start: programme.start.toUtc(),
+    length: programme.stop.difference(programme.start),
+    serverOffset: programme.serverOffset!,
+    until: programme.start.toUtc().add(Duration(days: channel.archiveDays)),
+  ),
+);

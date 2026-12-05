@@ -34,10 +34,13 @@ String formatClock(DateTime time) {
 }
 
 /// Jour et heure locaux : `jeu. 3 déc. 20:00`.
-String formatDayClock(DateTime time) {
+String formatDayClock(DateTime time) =>
+    '${formatDay(time)} ${formatClock(time)}';
+
+/// Jour local : `jeu. 3 déc.`.
+String formatDay(DateTime time) {
   final local = time.toLocal();
-  return '${_days[local.weekday - 1]} ${local.day} '
-      '${_months[local.month - 1]} ${formatClock(local)}';
+  return '${_days[local.weekday - 1]} ${local.day} ${_months[local.month - 1]}';
 }
 
 const _days = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];

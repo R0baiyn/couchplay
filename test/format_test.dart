@@ -38,6 +38,10 @@ void main() {
     expect(formatDayClock(DateTime(2026, 3, 2, 23, 59)), 'lun. 2 mars 23:59');
   });
 
+  test('formatDay, en heure locale', () {
+    expect(formatDay(DateTime(2026, 12, 2, 23, 59)), 'mer. 2 déc.');
+  });
+
   test('formatSize', () {
     expect(formatSize(0), '0 o');
     expect(formatSize(999), '999 o');

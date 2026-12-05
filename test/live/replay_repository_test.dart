@@ -328,4 +328,57 @@ void main() {
       );
     });
   });
+
+  group('jours de la page Replay', () {
+    final now = DateTime(2026, 3, 30, 1);
+
+    test('d\'aujourd\'hui au jour de la limite, minuit local, heure d\'été '
+        'comprise', () {
+      expect(replayDays(now, 2), [
+        DateTime(2026, 3, 30),
+        DateTime(2026, 3, 29),
+        DateTime(2026, 3, 28),
+      ]);
+      expect(replayDays(now, 0), [DateTime(2026, 3, 30)]);
+    });
+
+    test('libellés : Aujourd\'hui, Hier, puis le jour et la date', () {
+      final days = replayDays(now, 2);
+      expect(
+        [for (final d in days) replayDayLabel(d, now)],
+        ['Aujourd\'hui', 'Hier', 'sam. 28 mars'],
+      );
+    });
+
+    Programme at(DateTime start, DateTime stop, String title) => Programme(
+      start: start,
+      stop: stop,
+      title: title,
+      serverOffset: const Duration(hours: 1),
+    );
+
+    test('le programme en cours commencé la veille est en tête '
+        'd\'aujourd\'hui, pas dans hier ; sans heure du serveur, absent', () {
+      final all = [
+        at(DateTime(2026, 3, 29, 20), DateTime(2026, 3, 29, 23), 'Soir'),
+        at(DateTime(2026, 3, 29, 23), DateTime(2026, 3, 30, 2), 'Nuit'),
+        Programme(
+          start: DateTime(2026, 3, 29, 18),
+          stop: DateTime(2026, 3, 29, 19),
+          title: 'Sans heure',
+        ),
+      ];
+      List<String> of(DateTime day) => [
+        for (final p in replayProgrammesOfDay(
+          all,
+          day,
+          archiveDays: 2,
+          now: now,
+        ))
+          p.title,
+      ];
+      expect(of(DateTime(2026, 3, 30)), ['Nuit']);
+      expect(of(DateTime(2026, 3, 29)), ['Soir']);
+    });
+  });
 }
