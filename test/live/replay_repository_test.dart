@@ -304,6 +304,30 @@ void main() {
       },
     );
 
+    test('une demande annulée en attente part quand même pour un appel '
+        'suivant qui n’a rien annulé (S090)', () async {
+      final gate = Completer<void>();
+      final inner = server;
+      server = FakeAdapter((options) async {
+        await gate.future;
+        return inner.fetch(options, null, null);
+      });
+      final repo = repository();
+      const two = Channel(id: '9002', name: 'Deux', archiveDays: 1);
+      var gone = false;
+      final first = repo.programmes(_tf);
+      final dropped = repo.programmes(two, cancelled: () => gone);
+      await Future<void>.delayed(Duration.zero);
+      // La ligne quitte l'écran, puis revient avant son tour.
+      gone = true;
+      final again = repo.programmes(two);
+      gate.complete();
+      await first;
+      expect(await again, hasLength(1));
+      await dropped.then((_) {}, onError: (_) {});
+      expect(asked, ['9001', '9002']);
+    });
+
     test(
       'erreur du serveur : remonte pour cette chaîne seule, pas gardée',
       () async {

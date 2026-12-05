@@ -205,6 +205,28 @@ void main() {
       },
     );
 
+    test('une ligne qui sort de l’écran puis revient avant son tour : ses '
+        'programmes, pas « Pas de programme »', () async {
+      final c = grid();
+      gate = Completer<void>();
+      c.read(guidePastProvider.notifier).show([_two, _one]);
+      await rest();
+      expect(asked, ['9002']);
+      c.read(guidePastProvider.notifier).show([_two]);
+      await rest();
+      c.read(guidePastProvider.notifier).show([_two, _one]);
+      await rest();
+      expect(c.read(guidePastProvider), contains('9001'));
+      gate!.complete();
+      await rest();
+      await rest();
+      expect(asked, ['9002', '9001']);
+      expect(
+        c.read(replayGuideProvider).programmes['chaine1.test'],
+        hasLength(16),
+      );
+    });
+
     test('défilement rapide : seule la dernière vue compte', () async {
       final c = grid();
       c.read(guidePastProvider.notifier).show([_two]);

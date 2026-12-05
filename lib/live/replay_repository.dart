@@ -142,12 +142,17 @@ final class ReplayRepository {
 
   /// Par chaîne : date de la demande et son résultat, en cours ou non.
   final _memory = <String, ({DateTime at, Future<List<Programme>> list})>{};
-  final _pending = <String>{};
+
+  /// Par chaîne en cours : ce qui dit si chaque appelant a abandonné (`null` :
+  /// jamais). La demande n'est abandonnée que si tous l'ont fait.
+  final _pending = <String, List<bool Function()?>>{};
   Future<void> _queue = Future.value();
 
   /// Programmes passés et en cours de [channel]. Une demande en cours pour
   /// la chaîne est rendue telle quelle, même à « Actualiser » ([refresh]) ;
-  /// [cancelled] vrai quand vient son tour : [ReplayCancelled], rien ne part.
+  /// [cancelled] vrai pour tous ses appelants quand vient son tour :
+  /// [ReplayCancelled], rien ne part. Un appelant qui n'a rien abandonné ne
+  /// la voit donc jamais.
   Future<List<Programme>> programmes(
     Channel channel, {
     bool refresh = false,
@@ -155,17 +160,23 @@ final class ReplayRepository {
   }) {
     final id = channel.id;
     final kept = _memory[id];
-    if (kept != null &&
-        (_pending.contains(id) ||
-            (!refresh && _now().difference(kept.at) < maxAge))) {
+    final callers = _pending[id];
+    if (kept != null && callers != null) {
+      callers.add(cancelled);
       return kept.list;
     }
+    if (kept != null && !refresh && _now().difference(kept.at) < maxAge) {
+      return kept.list;
+    }
+    final waiting = [cancelled];
     final list = _queue.then((_) {
-      if (cancelled?.call() ?? false) throw const ReplayCancelled();
+      if (waiting.every((gone) => gone?.call() ?? false)) {
+        throw const ReplayCancelled();
+      }
       return _load(channel);
     });
     _queue = list.then((_) {}, onError: (_) {});
-    _pending.add(id);
+    _pending[id] = waiting;
     _memory[id] = (at: _now(), list: list);
     list.then<void>(
       (_) => _pending.remove(id),
