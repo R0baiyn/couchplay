@@ -73,10 +73,14 @@ final class PlayItem {
   /// Clé dans `library.json` : `movie:<id>`, `episode:<id>` ou
   /// `replay:<chaîne>:<début en s>`.
   String get key => switch (replay) {
-    final replay? =>
-      'replay:$id:${replay.start.millisecondsSinceEpoch ~/ 1000}',
+    final replay? => replayKey(id, replay.start),
     null => isEpisode ? 'episode:$id' : 'movie:$id',
   };
+
+  /// Clé du replay du programme de la chaîne [channelId] commencé à
+  /// [start] : pour lire sa progression sans bâtir tout le replay.
+  static String replayKey(String channelId, DateTime start) =>
+      'replay:$channelId:${start.millisecondsSinceEpoch ~/ 1000}';
 
   /// Titre des affiches : le film, la série et `S1E2`, ou le programme d'un
   /// replay.

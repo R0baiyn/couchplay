@@ -23,32 +23,49 @@ final class GuideSlot {
 
 typedef IndexRange = ({int first, int end});
 
+/// Bornes de la grille : l'axe de [from] à [to], le début de chaque ligne
+/// ([starts]) et [recent], maintenant − 2 h (le passé de toutes les chaînes).
+typedef GuideAxis = ({
+  DateTime from,
+  DateTime to,
+  DateTime recent,
+  List<DateTime> starts,
+});
+
 /// Mise en page de la grille des programmes : une ligne par chaîne, l'axe
 /// des heures de [from] à [to], linéaire (`pixelsPerMinute`). Calculs purs,
 /// les widgets ne font que poser les cases où elle le dit.
 final class GuideLayout {
-  GuideLayout({required this.from, required this.to, required this.rows})
-    : width = _minutes(from, to) * pixelsPerMinute;
+  GuideLayout({
+    required this.from,
+    required this.to,
+    required this.rows,
+    List<DateTime>? starts,
+    DateTime? recent,
+  }) : starts = starts ?? List.filled(rows.length, from),
+       recent = recent ?? from,
+       width = _minutes(from, to) * pixelsPerMinute;
 
-  /// Les programmes des [channels] sur la fenêtre de [window].
-  factory GuideLayout.of(List<Channel> channels, Guide guide, DateTime now) {
-    final all = [
-      for (final channel in channels)
-        guide.programmes[channel.epgChannelId] ?? const <Programme>[],
-    ];
-    final (:from, :to) = window(now, all);
-    return GuideLayout(
-      from: from,
-      to: to,
-      rows: [
-        for (final channel in channels)
-          switch (channel.epgChannelId) {
-            final id? => guide.between(id, from, to),
-            null => const <Programme>[],
-          },
-      ],
-    );
-  }
+  /// Les programmes des [channels] sur la fenêtre de [axis].
+  factory GuideLayout.of(List<Channel> channels, Guide guide, DateTime now) =>
+      GuideLayout.on(axis(now, channels, guide), channels, guide);
+
+  /// Les programmes des [channels] dans les bornes [axis], fixées à part :
+  /// les replays chargés ensuite remplissent les lignes sans déplacer l'axe.
+  factory GuideLayout.on(GuideAxis axis, List<Channel> channels, Guide guide) =>
+      GuideLayout(
+        from: axis.from,
+        to: axis.to,
+        recent: axis.recent,
+        starts: axis.starts,
+        rows: [
+          for (final (i, channel) in channels.indexed)
+            switch (channel.epgChannelId) {
+              final id? => guide.between(id, axis.starts[i], axis.to),
+              null => const <Programme>[],
+            },
+        ],
+      );
 
   static const pixelsPerMinute = 4.0;
   static const rowHeight = 64.0;
@@ -77,8 +94,37 @@ final class GuideLayout {
     return (from: from, to: to);
   }
 
+  /// Bornes de la grille des [channels] : la fenêtre de [window] ; une chaîne
+  /// à archive qui a un id de guide remonte jusqu'à la limite de son archive
+  /// (à la demi-heure), les autres commencent à maintenant − 2 h (D-098).
+  static GuideAxis axis(DateTime now, List<Channel> channels, Guide guide) {
+    final (:from, :to) = window(now, [
+      for (final channel in channels)
+        guide.programmes[channel.epgChannelId] ?? const <Programme>[],
+    ]);
+    final starts = [
+      for (final channel in channels)
+        channel.archiveDays > 0 && channel.epgChannelId != null
+            ? _floor(now.subtract(Duration(days: channel.archiveDays)))
+            : from,
+    ];
+    return (
+      from: starts.fold(from, (a, b) => b.isBefore(a) ? b : a),
+      to: to,
+      recent: from,
+      starts: starts,
+    );
+  }
+
   final DateTime from;
   final DateTime to;
+
+  /// Début de chaque ligne : [from] pour une chaîne à archive, [recent] pour
+  /// les autres (rien avant).
+  final List<DateTime> starts;
+
+  /// Maintenant − 2 h : avant, le temps sans programme se découpe en heures.
+  final DateTime recent;
 
   /// Programmes de chaque chaîne, triés, sans chevauchement.
   final List<List<Programme>> rows;
@@ -126,6 +172,27 @@ final class GuideLayout {
     final end = _firstWhere(r.lefts.length, (i) => r.lefts[i] >= viewRight);
     return (first: first, end: max(first, end));
   }
+
+  /// Lignes de [rows] dont la bande de [viewLeft] à [viewRight] montre au
+  /// moins [minMissing] de passé d'archive sans programme : avant maintenant
+  /// − 2 h ([recent]) et avant leur premier programme. Ce sont les chaînes
+  /// dont la grille doit demander les programmes passés ; un liseré au bord
+  /// de l'écran (grille ouverte sur maintenant) ne compte pas.
+  List<int> missingPast(IndexRange rows, double viewLeft, double viewRight) => [
+    for (var row = rows.first; row < rows.end; row++)
+      if (starts[row].isBefore(recent))
+        if (switch (this.rows[row].firstOrNull?.start) {
+              final first? when first.isBefore(recent) => first,
+              _ => recent,
+            }
+            case final edge
+            when min(x(edge), viewRight) - max(x(starts[row]), viewLeft) >=
+                minMissing.inMinutes * pixelsPerMinute)
+          row,
+  ];
+
+  /// Passé manquant qu'il faut voir pour le demander.
+  static const minMissing = Duration(minutes: 30);
 
   /// Lignes qui touchent la bande verticale de [offset] sur [extent].
   static IndexRange visibleRows(
@@ -195,20 +262,21 @@ final class GuideLayout {
     return offset;
   }
 
-  _Row _row(int row) => _rows[row] ??= _build(rows[row]);
+  _Row _row(int row) => _rows[row] ??= _build(rows[row], starts[row]);
 
-  _Row _build(List<Programme> programmes) {
+  _Row _build(List<Programme> programmes, DateTime begin) {
     final slots = <GuideSlot>[];
-    var at = from;
+    var at = begin;
     for (final p in programmes) {
       if (!p.stop.isAfter(at) || !p.start.isBefore(to)) continue;
       final start = p.start.isAfter(at) ? p.start : at;
-      if (start.isAfter(at)) slots.add(GuideSlot(at, start));
+      if (start.isAfter(at)) _empty(slots, at, start);
       final stop = p.stop.isBefore(to) ? p.stop : to;
       slots.add(GuideSlot(start, stop, p));
       at = stop;
     }
-    if (at.isBefore(to) || slots.isEmpty) slots.add(GuideSlot(at, to));
+    if (at.isBefore(to)) _empty(slots, at, to);
+    if (slots.isEmpty) slots.add(GuideSlot(at, to));
     // Bords : une case trop courte prend la largeur minimale sur la
     // suivante, qui commence plus loin mais finit à sa vraie heure.
     final lefts = <double>[];
@@ -223,7 +291,23 @@ final class GuideLayout {
     }
     return _Row(slots, lefts, rights);
   }
+
+  /// Temps sans programme de [start] à [stop] : une case, découpée en heures
+  /// avant [recent] (une archive de plusieurs jours ne fait pas une seule
+  /// case, que ← traverserait d'un coup).
+  void _empty(List<GuideSlot> slots, DateTime start, DateTime stop) {
+    var at = start;
+    while (at.isBefore(recent) && at.isBefore(stop)) {
+      final hour = _floor(at, _hour).add(_hour);
+      final end = [hour, recent, stop].reduce((a, b) => a.isBefore(b) ? a : b);
+      slots.add(GuideSlot(at, end));
+      at = end;
+    }
+    if (at.isBefore(stop)) slots.add(GuideSlot(at, stop));
+  }
 }
+
+const _hour = Duration(hours: 1);
 
 final class _Row {
   const _Row(this.slots, this.lefts, this.rights);
@@ -236,8 +320,8 @@ final class _Row {
 double _minutes(DateTime from, DateTime to) =>
     to.difference(from).inMicroseconds / Duration.microsecondsPerMinute;
 
-DateTime _floor(DateTime t) {
-  final step = GuideLayout._step.inMicroseconds;
+DateTime _floor(DateTime t, [Duration by = GuideLayout._step]) {
+  final step = by.inMicroseconds;
   final us = t.microsecondsSinceEpoch;
   return DateTime.fromMicrosecondsSinceEpoch(us - us % step, isUtc: true);
 }

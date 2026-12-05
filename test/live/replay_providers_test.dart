@@ -33,10 +33,12 @@ const _two = Channel(
 void main() {
   late List<String> asked;
   late Completer<void>? gate;
+  late DateTime clock;
 
   setUp(() {
     asked = [];
     gate = null;
+    clock = _now;
   });
 
   ProviderContainer container() {
@@ -75,6 +77,7 @@ void main() {
           ),
         ),
         guideProvider.overrideWith(() => FixedGuide(guide)),
+        guideNowProvider.overrideWithValue(() => clock),
       ],
     );
     c.listen(replayGuideProvider, (_, _) {});
@@ -144,5 +147,92 @@ void main() {
     await c.read(channelReplayProvider(_one).notifier).refresh();
     expect(asked, ['9001', '9001']);
     expect(c.read(channelReplayProvider(_one)).value, hasLength(15));
+  });
+
+  group('passé demandé par la grille (S090)', () {
+    /// Laisse la vue « se poser » : le délai de [GuidePast.settle] passé.
+    Future<void> rest() => Future<void>.delayed(
+      GuidePast.settle + const Duration(milliseconds: 50),
+    );
+
+    ProviderContainer grid() {
+      final c = container();
+      c.listen(guidePastProvider, (_, _) {});
+      return c;
+    }
+
+    test('chaînes à archive visibles : demandées quand la vue s’est posée, '
+        'une seule fois', () async {
+      final c = grid();
+      gate = Completer<void>();
+      const plain = Channel(id: '9003', name: 'Sans', epgChannelId: 'x');
+      const noGuide = Channel(id: '9004', name: 'Sans guide', archiveDays: 3);
+      c.read(guidePastProvider.notifier).show([_one, plain, noGuide]);
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, isEmpty);
+      expect(c.read(guidePastProvider), isEmpty);
+      await rest();
+      expect(asked, ['9001']);
+      // « Chargement… » pendant la demande.
+      expect(c.read(guidePastProvider), {'9001'});
+      gate!.complete();
+      await rest();
+      expect(c.read(guidePastProvider), isEmpty);
+      expect(
+        c.read(replayGuideProvider).programmes['chaine1.test'],
+        hasLength(16),
+      );
+      c.read(guidePastProvider.notifier).show([_one]);
+      await rest();
+      expect(asked, ['9001']);
+    });
+
+    test(
+      'une chaîne qui sort de l’écran avant son tour n’est pas demandée',
+      () async {
+        final c = grid();
+        gate = Completer<void>();
+        c.read(guidePastProvider.notifier).show([_one, _two]);
+        await rest();
+        expect(asked, ['9001']);
+        expect(c.read(guidePastProvider), {'9001', '9002'});
+        c.read(guidePastProvider.notifier).show([_one]);
+        await rest();
+        expect(c.read(guidePastProvider), {'9001'});
+        gate!.complete();
+        await rest();
+        expect(asked, ['9001']);
+      },
+    );
+
+    test('défilement rapide : seule la dernière vue compte', () async {
+      final c = grid();
+      c.read(guidePastProvider.notifier).show([_two]);
+      await Future<void>.delayed(GuidePast.settle ~/ 2);
+      c.read(guidePastProvider.notifier).show([_one]);
+      await rest();
+      await rest();
+      expect(asked, ['9001']);
+    });
+
+    test(
+      'échec : rien de bloquant, nouvel essai seulement après 1 h',
+      () async {
+        final c = grid();
+        c.read(guidePastProvider.notifier).show([_two]);
+        await rest();
+        await rest();
+        expect(asked, ['9002']);
+        expect(c.read(guidePastProvider), isEmpty);
+        c.read(guidePastProvider.notifier).show([_two]);
+        await rest();
+        expect(asked, ['9002']);
+        clock = _now.add(const Duration(minutes: 61));
+        c.read(guidePastProvider.notifier).show([_two]);
+        await rest();
+        await rest();
+        expect(asked, ['9002', '9002']);
+      },
+    );
   });
 }

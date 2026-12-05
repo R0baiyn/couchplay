@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../accounts/server_session.dart';
@@ -91,3 +93,83 @@ final replayGuideProvider = Provider.autoDispose<Guide>(
     ref.watch(_loadedReplaysProvider),
   ),
 );
+
+/// Chaînes dont la grille demande le passé (« Chargement… ») : celles à
+/// archive dont elle montre le passé d'avant le guide (D-098). Une demande
+/// par chaîne au plus, quand la vue s'est posée ([settle]) ; abandonnée si
+/// la chaîne quitte l'écran avant son tour ; après une réponse, réussie ou
+/// non, la chaîne n'est redemandée qu'au bout de [ReplayRepository.maxAge].
+final guidePastProvider = NotifierProvider.autoDispose<GuidePast, Set<String>>(
+  GuidePast.new,
+);
+
+final class GuidePast extends Notifier<Set<String>> {
+  /// Défilement rapide : pas une demande par image, seulement pour la vue
+  /// où il s'arrête.
+  static const settle = Duration(milliseconds: 400);
+
+  Timer? _timer;
+
+  /// Chaînes écoutées, par id : tant qu'elles le sont, leur demande vit.
+  final _held = <String, ProviderSubscription<AsyncValue<List<Programme>>>>{};
+
+  /// Heure de la dernière réponse, par id de chaîne.
+  final _answered = <String, DateTime>{};
+
+  @override
+  Set<String> build() {
+    ref.onDispose(() {
+      _timer?.cancel();
+      for (final held in _held.values) {
+        held.close();
+      }
+    });
+    return const {};
+  }
+
+  /// Chaînes dont la grille montre le passé sans programme ; appliqué quand
+  /// plus rien n'est montré pendant [settle].
+  void show(List<Channel> channels) {
+    _timer?.cancel();
+    _timer = Timer(settle, () => _apply(channels));
+  }
+
+  void _apply(List<Channel> channels) {
+    if (!ref.mounted) return;
+    final now = ref.read(guideNowProvider)();
+    final wanted = {
+      for (final channel in channels)
+        if (channel.archiveDays > 0 &&
+            channel.epgChannelId != null &&
+            !_fresh(channel.id, now))
+          channel.id: channel,
+    };
+    for (final id in [..._held.keys]) {
+      if (!wanted.containsKey(id)) _held.remove(id)!.close();
+    }
+    final done = <String>[];
+    for (final MapEntry(key: id, value: channel) in wanted.entries) {
+      if (_held.containsKey(id)) continue;
+      final held = ref.listen(channelReplayProvider(channel), (_, next) {
+        if (!next.isLoading) _answer(id);
+      });
+      _held[id] = held;
+      if (!held.read().isLoading) done.add(id);
+    }
+    done.forEach(_answer);
+    state = {..._held.keys};
+  }
+
+  bool _fresh(String id, DateTime now) => switch (_answered[id]) {
+    final at? => now.difference(at) < ReplayRepository.maxAge,
+    null => false,
+  };
+
+  void _answer(String id) {
+    final held = _held.remove(id);
+    if (held == null || !ref.mounted) return;
+    held.close();
+    _answered[id] = ref.read(guideNowProvider)();
+    state = {..._held.keys};
+  }
+}

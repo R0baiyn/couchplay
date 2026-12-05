@@ -78,6 +78,31 @@ bool canOpenReplay(
     !programme.start.isAfter(now) &&
     !programme.start.isBefore(now.subtract(Duration(days: archiveDays)));
 
+/// [programme] du guide avec l'heure du serveur (`serverOffset`, absente du
+/// guide) prise dans [loaded], la grille de sa chaîne : celle du programme
+/// de même début, sinon du plus proche (elle ne change qu'au changement
+/// d'heure). `null` si [loaded] n'en a aucune.
+Programme? withServerOffset(Programme programme, List<Programme> loaded) {
+  Programme? best;
+  for (final p in loaded) {
+    if (p.serverOffset == null) continue;
+    if (best == null || _distance(p, programme) < _distance(best, programme)) {
+      best = p;
+    }
+  }
+  if (best == null) return null;
+  return Programme(
+    start: programme.start,
+    stop: programme.stop,
+    title: programme.title,
+    description: programme.description,
+    serverOffset: best.serverOffset,
+  );
+}
+
+Duration _distance(Programme a, Programme b) =>
+    a.start.difference(b.start).abs();
+
 /// [guide] complété par les programmes passés [past] (par id du guide) :
 /// ceux qui finissent avant le premier programme du guide s'ajoutent en
 /// tête, le guide garde le reste. Le cache du guide n'est pas touché.

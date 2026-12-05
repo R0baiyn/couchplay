@@ -381,4 +381,31 @@ void main() {
       expect(of(DateTime(2026, 3, 29)), ['Soir']);
     });
   });
+
+  group('heure du serveur d’un programme du guide (S090)', () {
+    final at = DateTime.utc(2026, 10, 25, 1);
+    Programme p(int hours, [Duration? offset]) => Programme(
+      start: at.add(Duration(hours: hours)),
+      stop: at.add(Duration(hours: hours + 1)),
+      title: 'P$hours',
+      description: 'Résumé',
+      serverOffset: offset,
+    );
+
+    test('celle du programme de même début, sinon du plus proche', () {
+      const summer = Duration(hours: 2);
+      const winter = Duration(hours: 1);
+      final loaded = [p(-3, summer), p(-1), p(0, summer), p(2, winter)];
+      final same = withServerOffset(p(0), loaded)!;
+      expect(same.serverOffset, summer);
+      expect((same.title, same.description), ('P0', 'Résumé'));
+      expect(withServerOffset(p(3), loaded)!.serverOffset, winter);
+      expect(withServerOffset(p(-1), loaded)!.serverOffset, summer);
+    });
+
+    test('grille sans heure du serveur : aucune', () {
+      expect(withServerOffset(p(0), [p(0)]), isNull);
+      expect(withServerOffset(p(0), []), isNull);
+    });
+  });
 }

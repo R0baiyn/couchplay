@@ -20,6 +20,7 @@ import 'guide.dart';
 import 'guide_layout.dart';
 import 'guide_repository.dart';
 import 'live_repository.dart';
+import 'replay_providers.dart';
 
 /// Cache du direct du compte actif, `accounts/<id>/live/`, effacé avec le
 /// compte. Un seul pour les chaînes et le guide : deux caches sur un même
@@ -450,15 +451,31 @@ final onAirProvider = Provider.autoDispose.family<OnAir?, String>((
   return (current: current, progress: current?.progress(at) ?? 0, next: next);
 });
 
-/// Mise en page de la grille des programmes d'une catégorie. L'axe part de
-/// l'heure de la première lecture (maintenant − 2 h) : il ne glisse pas à
-/// chaque minute, seulement quand le guide ou les chaînes changent.
-final guideLayoutProvider = Provider.autoDispose.family<GuideLayout, String>((
+/// Bornes de la grille d'une catégorie, de la première lecture : maintenant
+/// − 2 h, ou la limite de l'archive pour une chaîne à archive (D-098). Elles
+/// ne glissent pas à chaque minute, ni quand un replay chargé remplit une
+/// ligne, seulement quand le guide ou les chaînes changent.
+final _guideAxisProvider = Provider.autoDispose.family<GuideAxis, String>((
   ref,
   categoryId,
 ) {
   final channels =
       ref.watch(liveChannelsProvider(categoryId)).value ?? const <Channel>[];
   final guide = ref.watch(guideProvider).value?.value ?? Guide.empty;
-  return GuideLayout.of(channels, guide, ref.read(guideNowProvider)());
+  return GuideLayout.axis(ref.read(guideNowProvider)(), channels, guide);
+});
+
+/// Mise en page de la grille des programmes d'une catégorie : dans ses
+/// bornes, le guide complété par les programmes passés déjà chargés.
+final guideLayoutProvider = Provider.autoDispose.family<GuideLayout, String>((
+  ref,
+  categoryId,
+) {
+  final channels =
+      ref.watch(liveChannelsProvider(categoryId)).value ?? const <Channel>[];
+  return GuideLayout.on(
+    ref.watch(_guideAxisProvider(categoryId)),
+    channels,
+    ref.watch(replayGuideProvider),
+  );
 });

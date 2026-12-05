@@ -6,6 +6,7 @@ import '../server/models.dart';
 import '../television.dart';
 import 'channel.dart';
 import 'guide_cell_view.dart';
+import 'guide_detail_dialog.dart';
 import 'guide_grid_view.dart';
 import 'guide_layout.dart';
 import 'live_player_screen.dart';
@@ -96,24 +97,48 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
     final x = layout
         .x(anchor)
         .clamp(layout.left(row, slot), layout.right(row, slot));
-    final focused = FocusManager.instance.primaryFocus;
     _moveTo(
       row,
       slot,
       horizontal: x - _horizontal.position.viewportDimension / 2,
       animate: false,
-      focus:
-          force ||
-          focused == null ||
-          focused is FocusScopeNode ||
-          focused.context == null ||
-          _nodes.containsValue(focused),
+      focus: force || _focusInGrid,
     );
   }
 
-  /// Nouvelle mise en page (guide relu, chaînes changées) : la grille est
+  /// Le focus est dans la grille, ou perdu (sa case a disparu).
+  bool get _focusInGrid {
+    final focused = FocusManager.instance.primaryFocus;
+    return focused == null ||
+        focused is FocusScopeNode ||
+        focused.context == null ||
+        _nodes.containsValue(focused);
+  }
+
+  /// Programmes passés arrivés (axe inchangé) : la vue ne bouge pas, la
+  /// case de l'heure tenue reprend le focus s'il était dans la grille (ou
+  /// si [force]).
+  void _relink({bool force = false}) {
+    final layout = _layout;
+    if (layout.rowCount == 0 || _row >= layout.rowCount) return;
+    _slot = layout.slotAt(_row, _anchor ?? _now());
+    if (_onTop && (force || _focusInGrid)) {
+      _nodes[(_row, _slot)]?.requestFocus();
+    }
+  }
+
+  /// Nouvelle mise en page : les mêmes bornes, des programmes passés en
+  /// plus (`_relink`) ; sinon (guide relu, chaînes changées) la grille est
   /// replacée à l'image suivante, ou au retour si une route la couvre.
-  void _layoutChanged() {
+  void _layoutChanged(GuideLayout? before, GuideLayout after) {
+    if (before != null &&
+        (before.from, before.to, before.rowCount) ==
+            (after.from, after.to, after.rowCount)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _relink();
+      });
+      return;
+    }
     _pending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _pending && _onTop) _restore();
@@ -203,8 +228,13 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
   }
 
   /// Toucher ou OK : la chaîne si le programme passe (ou rien d'annoncé),
-  /// sinon son détail.
-  Future<void> _open(int row, int slot, List<Channel> channels) async {
+  /// sinon son détail ; avec [detail] (appui long), le détail toujours.
+  Future<void> _open(
+    int row,
+    int slot,
+    List<Channel> channels, {
+    bool detail = false,
+  }) async {
     final layout = _layout;
     if (row >= channels.length || slot >= layout.slots(row).length) return;
     _row = row;
@@ -212,14 +242,15 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
     final channel = channels[row];
     final s = layout.slots(row)[slot];
     final programme = s.programme;
-    if (programme != null && !s.playsAt(_now())) {
-      final watch = await showProgrammeDetail(context, channel, programme);
+    final now = _now();
+    if (programme != null && (detail || !s.playsAt(now))) {
+      final live = await openProgramme(context, ref, channel, programme, now);
       if (!mounted) return;
-      if (!watch) {
-        // « Fermer » ou Retour : la grille telle quelle, sauf si le guide a
-        // changé pendant le détail. Le focus est encore dans le détail qui se
-        // ferme : on le reprend (la grille l'avait avant).
-        if (_pending) _restore(force: true);
+      if (!live) {
+        // La grille telle quelle, sauf si le guide a changé entre-temps. Le
+        // focus est peut-être encore dans le détail qui se ferme, ou perdu
+        // avec sa case : on le reprend (la grille l'avait avant).
+        _pending ? _restore(force: true) : _relink(force: true);
         return;
       }
     }
@@ -237,7 +268,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(guideLayoutProvider(_categoryId), (_, _) => _layoutChanged());
+    ref.listen(guideLayoutProvider(_categoryId), _layoutChanged);
     final layout = ref.watch(guideLayoutProvider(_categoryId));
     final channels =
         ref.watch(liveChannelsProvider(_categoryId)).value ?? const <Channel>[];
@@ -265,26 +296,21 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
             vertical: _vertical,
             horizontal: _horizontal,
             compact: constraints.maxWidth < railMinWidth,
-            cell: (row, slot) {
-              final s = layout.slots(row)[slot];
-              return GuideCell(
-                key: ValueKey(
-                  'live.guide.${channels[row].id}.'
-                  '${s.start.millisecondsSinceEpoch ~/ 1000}',
-                ),
-                slot: s,
-                vicinity: (row, slot),
-                nodes: _nodes,
-                onFocused: () {
-                  if ((row, slot) == (_row, _slot)) return;
-                  // Focus venu d'ailleurs (toucher, Tab) : son heure.
-                  _row = row;
-                  _slot = slot;
-                  _anchor = layout.anchorOf(row, slot, _horizontal.offset);
-                },
-                onOpen: () => _open(row, slot, channels),
-              );
-            },
+            cell: (row, slot) => GuideCell.at(
+              layout,
+              channels[row],
+              (row, slot),
+              nodes: _nodes,
+              onFocused: () {
+                if ((row, slot) == (_row, _slot)) return;
+                // Focus venu d'ailleurs (toucher, Tab) : son heure.
+                _row = row;
+                _slot = slot;
+                _anchor = layout.anchorOf(row, slot, _horizontal.offset);
+              },
+              onOpen: ({detail = false}) =>
+                  _open(row, slot, channels, detail: detail),
+            ),
           ),
         ),
       ),

@@ -5,16 +5,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../format.dart';
 import '../poster_image.dart';
 import 'channel.dart';
+import 'channel_list_view.dart';
 import 'guide_layout.dart';
 import 'guide_viewport_view.dart';
 import 'live_providers.dart';
+import 'replay_providers.dart';
 
 /// Grille des programmes : l'axe des heures en haut et les chaînes à gauche,
 /// figés, autour des cases. Les cases défilent dans un seul viewport à deux
 /// axes du SDK (un seul défilement horizontal pour toutes les lignes) et
 /// seules celles en vue sont construites. L'axe et la colonne suivent les
-/// deux contrôleurs.
-class GuideGrid extends StatelessWidget {
+/// deux contrôleurs. Quand la vue montre le passé d'avant le guide d'une
+/// chaîne à archive, ses programmes passés sont demandés (`GuidePast`).
+class GuideGrid extends ConsumerWidget {
   const GuideGrid({
     super.key,
     required this.layout,
@@ -42,8 +45,32 @@ class GuideGrid extends StatelessWidget {
 
   static double columnWidth({required bool compact}) => compact ? 72 : 200;
 
+  /// Défilement : les chaînes à archive dont la vue montre le passé d'avant
+  /// le guide, demandées quand elle se pose.
+  bool _scrolled(WidgetRef ref) {
+    if (!horizontal.hasClients || channels.length != layout.rowCount) {
+      return false;
+    }
+    final (h, v) = (horizontal.position, vertical.position);
+    final rows = layout.missingPast(
+      GuideLayout.visibleRows(
+        v.pixels,
+        v.viewportDimension,
+        rowCount: layout.rowCount,
+      ),
+      h.pixels,
+      h.pixels + h.viewportDimension,
+    );
+    ref.read(guidePastProvider.notifier).show([
+      for (final row in rows) channels[row],
+    ]);
+    return false;
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Vit avec la grille : ses demandes s'arrêtent quand elle se ferme.
+    ref.listen(guidePastProvider, (_, _) {});
     final column = columnWidth(compact: compact);
     return Column(
       children: [
@@ -77,17 +104,20 @@ class GuideGrid extends StatelessWidget {
                       behavior: ScrollConfiguration.of(
                         context,
                       ).copyWith(dragDevices: PointerDeviceKind.values.toSet()),
-                      child: GuideScrollView(
-                        key: const ValueKey('live.guide.grid'),
-                        layout: layout,
-                        verticalDetails: ScrollableDetails.vertical(
-                          controller: vertical,
-                        ),
-                        horizontalDetails: ScrollableDetails.horizontal(
-                          controller: horizontal,
-                        ),
-                        delegate: TwoDimensionalChildBuilderDelegate(
-                          builder: (context, v) => cell(v.yIndex, v.xIndex),
+                      child: NotificationListener<ScrollUpdateNotification>(
+                        onNotification: (_) => _scrolled(ref),
+                        child: GuideScrollView(
+                          key: const ValueKey('live.guide.grid'),
+                          layout: layout,
+                          verticalDetails: ScrollableDetails.vertical(
+                            controller: vertical,
+                          ),
+                          horizontalDetails: ScrollableDetails.horizontal(
+                            controller: horizontal,
+                          ),
+                          delegate: TwoDimensionalChildBuilderDelegate(
+                            builder: (context, v) => cell(v.yIndex, v.xIndex),
+                          ),
                         ),
                       ),
                     ),
@@ -140,7 +170,8 @@ class _TimeAxis extends StatelessWidget {
   );
 }
 
-/// Logo et nom des chaînes visibles, posés selon le défilement vertical.
+/// Logo et nom des chaînes visibles (⟲ après celui d'une chaîne à
+/// archive ; logo seul sur téléphone), posés selon le défilement vertical.
 class _ChannelColumn extends StatelessWidget {
   const _ChannelColumn({
     required this.channels,
@@ -226,6 +257,7 @@ class _ChannelLabel extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (channel.archiveDays > 0) const ReplayMark(),
               ],
             ),
     );

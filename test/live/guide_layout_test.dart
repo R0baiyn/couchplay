@@ -298,4 +298,108 @@ void main() {
       expect(GuideLayout.reveal(100, 500, 10, 50), 0);
     });
   });
+  group('passé des chaînes à archive (S090)', () {
+    // Chaîne 1 : 3 jours d'archive, guide de − 25 h à + 2 h ; chaîne 2 :
+    // sans archive ; chaîne 3 : archive mais sans id de guide.
+    const archived = Channel(
+      id: '1',
+      name: '1',
+      epgChannelId: 'a',
+      archiveDays: 3,
+    );
+    const plain = Channel(id: '2', name: '2', epgChannelId: 'b');
+    const noGuide = Channel(id: '3', name: '3', archiveDays: 3);
+    Programme at(int a, int b) => programmeAt(now, a * 60, b * 60, 'P$a');
+    final guide = Guide(
+      channels: const {'a', 'b'},
+      programmes: {
+        'a': [at(-25 * 60, -60), at(-60, 120)],
+        'b': [at(-200, 120)],
+      },
+    );
+    final limit = DateTime.utc(2026, 11, 22, 20); // now − 3 j, demi-heure
+
+    test('l’axe remonte jusqu’à l’archive pour une chaîne à archive, pas '
+        'pour les autres', () {
+      final axis = GuideLayout.axis(now, [archived, plain, noGuide], guide);
+      expect(axis.from, limit);
+      expect(axis.recent, from);
+      expect(axis.starts, [limit, from, from]);
+      final l = GuideLayout.on(axis, [archived, plain, noGuide], guide);
+      expect(l.from, limit);
+      expect(l.slots(0).first.start, limit);
+      // Sans archive : la ligne commence à − 2 h, le programme coupé là.
+      expect(l.slots(1).first.start, from);
+      expect(l.slots(1).first.programme?.title, 'P-200');
+      expect(l.left(1, 0), l.x(from));
+      expect(l.slots(2).single.start, from);
+      // Sans chaîne à archive : l'axe de toujours.
+      expect(GuideLayout.axis(now, [plain], guide).from, from);
+    });
+
+    test('le passé sans programme d’une chaîne à archive se découpe en '
+        'heures (← avance d’une heure à la fois)', () {
+      final l = GuideLayout.of([archived], guide, now);
+      final slots = l.slots(0);
+      // De la limite (20:00) à − 25 h (19:10 la veille) : 47 h, puis
+      // 10 min.
+      final gaps = slots.takeWhile((s) => s.programme == null).toList();
+      expect(gaps.first.start, limit);
+      expect(gaps.first.stop, limit.add(const Duration(hours: 1)));
+      expect(gaps.last.stop, now.subtract(const Duration(hours: 25)));
+      expect(gaps.length, 48);
+      expect(
+        gaps.every((s) => s.stop.difference(s.start).inMinutes <= 60),
+        isTrue,
+      );
+      expect(slots[gaps.length].programme?.title, 'P-1500');
+    });
+
+    test('bornes de l’axe fixées : les replays chargés remplissent la ligne '
+        'sans la déplacer', () {
+      final axis = GuideLayout.axis(now, [archived], guide);
+      final loaded = Guide(
+        channels: guide.channels,
+        programmes: {
+          'a': [at(-3 * 24 * 60 + 30, -26 * 60), ...guide.programmes['a']!],
+        },
+      );
+      final l = GuideLayout.on(axis, [archived], loaded);
+      expect((l.from, l.to), (axis.from, axis.to));
+      expect(l.slots(0)[1].programme?.title, 'P-4290');
+    });
+
+    test('passé manquant dans la vue : chaînes à archive dont la bande montre '
+        '30 min ou plus avant − 2 h et avant leur premier programme', () {
+      final l = GuideLayout.of([archived, plain, noGuide], guide, now);
+      final rows = (first: 0, end: 3);
+      // Vue sur maintenant : rien.
+      final x = l.x(now);
+      expect(l.missingPast(rows, x - 500, x + 500), isEmpty);
+      // Vue sur − 30 h : la chaîne à archive seulement (pas celle sans id
+      // de guide, rien à y montrer).
+      final past = l.x(now.subtract(const Duration(hours: 30)));
+      expect(l.missingPast(rows, past - 500, past + 500), [0]);
+      // Ligne hors de la bande verticale : rien.
+      expect(
+        l.missingPast((first: 1, end: 3), past - 500, past + 500),
+        isEmpty,
+      );
+      // Liseré de 20 min avant le premier programme (− 25 h) : rien.
+      final edge = l.x(now.subtract(const Duration(hours: 25)));
+      expect(l.missingPast(rows, edge - 80, edge + 800), isEmpty);
+      expect(l.missingPast(rows, edge - 120, edge + 800), [0]);
+      // Sans guide du tout : le passé d'avant − 2 h manque.
+      final empty = GuideLayout.of([archived], Guide.empty, now);
+      final recent = empty.x(from);
+      expect(
+        empty.missingPast((first: 0, end: 1), recent - 200, recent + 800),
+        [0],
+      );
+      expect(
+        empty.missingPast((first: 0, end: 1), recent - 80, recent + 800),
+        isEmpty,
+      );
+    });
+  });
 }

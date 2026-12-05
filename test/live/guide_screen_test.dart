@@ -514,9 +514,12 @@ void main() {
     final layout = ProviderScope.containerOf(
       tester.element(byKey('live.guide')),
     ).read(guideLayoutProvider('104'));
-    // Fin des données à 22:40, arrondie à la demi-heure.
-    expect(layout.from, DateTime.utc(2026, 11, 25, 18));
+    // Fin des données à 22:40, arrondie à la demi-heure ; début à la
+    // limite de l'archive de 9001 (10 jours, S090), les lignes sans
+    // archive à 18:00.
+    expect(layout.from, DateTime.utc(2026, 11, 15, 20));
+    expect(layout.recent, DateTime.utc(2026, 11, 25, 18));
     expect(layout.to, DateTime.utc(2026, 11, 25, 23));
-    expect(layout.width, 5 * 60 * GuideLayout.pixelsPerMinute);
+    expect(layout.width, (10 * 24 * 60 + 3 * 60) * GuideLayout.pixelsPerMinute);
   });
 }
