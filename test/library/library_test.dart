@@ -618,6 +618,38 @@ void main() {
     });
   });
 
+  test("un replay commencé ou vu n'entre ni dans « Continuer à regarder », "
+      "ni dans « Vus », ni dans l'historique (S091)", () {
+    PlayItem replay(String id) => PlayItem.replay(
+      id: id,
+      name: 'Chaîne $id',
+      replay: ReplaySlot(
+        programme: 'Journal',
+        start: _t0,
+        length: const Duration(minutes: 45),
+        serverOffset: const Duration(hours: 1),
+        until: _t0.add(const Duration(days: 3)),
+      ),
+    );
+    final library = const Library()
+        .withProgress(_progress(_movie))
+        .withProgress(_progress(replay('9001'), minutesLater: 5))
+        .withProgress(
+          _progress(
+            replay('9002'),
+            position: 3000,
+            watched: true,
+            minutesLater: 6,
+          ),
+        );
+    expect(library.progress, hasLength(3));
+    expect(library.continueWatching.map((p) => p.item.key), ['movie:1']);
+    expect(library.history.map((p) => p.item.key), ['movie:1']);
+    expect(library.seen, isEmpty);
+    // « Effacer l'historique » les efface aussi (D-098).
+    expect(library.withoutHistory().progress, isEmpty);
+  });
+
   test('catalogItem : le film, ou la série d’un épisode', () {
     expect(_movie.catalogItem.kind, ContentKind.movies);
     expect(_movie.catalogItem.id, '1');

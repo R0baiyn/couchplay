@@ -125,9 +125,12 @@ final class Download {
 }
 
 /// L'id et l'extension viennent du serveur et finissent dans un nom de
-/// fichier : lettres, chiffres, `_` et `-` seulement.
+/// fichier : lettres, chiffres, `_` et `-` seulement. Un replay ne se
+/// télécharge pas (D-098).
 bool isDownloadable(PlayItem item) =>
-    _safeId.hasMatch(item.id) && _safeExtension.hasMatch(item.extension);
+    !item.isReplay &&
+    _safeId.hasMatch(item.id) &&
+    _safeExtension.hasMatch(item.extension);
 
 final _safeId = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
 final _safeExtension = RegExp(r'^[A-Za-z0-9]{1,10}$');

@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import '../server/json_read.dart';
 import '../server/models.dart';
 
@@ -12,6 +14,20 @@ final class PlayItem {
   }) : seriesId = null,
        season = null,
        episode = null,
+       episodeTitle = null,
+       replay = null;
+
+  /// Replay d'un programme passé d'une chaîne du direct (D-102) : [id] est
+  /// la chaîne, [name] son nom, [poster] son logo.
+  const PlayItem.replay({
+    required this.id,
+    required this.name,
+    this.poster,
+    required ReplaySlot this.replay,
+  }) : extension = 'ts',
+       seriesId = null,
+       season = null,
+       episode = null,
        episodeTitle = null;
 
   const PlayItem.episode({
@@ -23,7 +39,7 @@ final class PlayItem {
     required int this.episode,
     this.episodeTitle,
     this.poster,
-  });
+  }) : replay = null;
 
   /// Id du film ou de l'épisode sur le serveur.
   final String id;
@@ -37,14 +53,25 @@ final class PlayItem {
   final int? season;
   final int? episode;
   final String? episodeTitle;
+  final ReplaySlot? replay;
 
   bool get isEpisode => seriesId != null;
+  bool get isReplay => replay != null;
 
-  /// Clé dans `library.json` : `movie:<id>` ou `episode:<id>`.
-  String get key => isEpisode ? 'episode:$id' : 'movie:$id';
+  /// Clé dans `library.json` : `movie:<id>`, `episode:<id>` ou
+  /// `replay:<chaîne>:<début en s>`.
+  String get key => switch (replay) {
+    final replay? =>
+      'replay:$id:${replay.start.millisecondsSinceEpoch ~/ 1000}',
+    null => isEpisode ? 'episode:$id' : 'movie:$id',
+  };
 
-  /// Titre des affiches : le film, ou la série et `S1E2`.
-  String get shortTitle => isEpisode ? '$name · S${season}E$episode' : name;
+  /// Titre des affiches : le film, la série et `S1E2`, ou le programme d'un
+  /// replay.
+  String get shortTitle => switch (replay) {
+    final replay? => replay.programme,
+    null => isEpisode ? '$name · S${season}E$episode' : name,
+  };
 
   /// De quoi ouvrir la fiche : celle du film, ou celle de la série pour un
   /// épisode. Elle recharge le reste depuis le serveur.
@@ -62,6 +89,7 @@ final class PlayItem {
   /// Lit les champs d'une entrée de `library.json` ou `downloads.json` de
   /// clé [key] ; `null` si l'entrée est illisible.
   static PlayItem? fromJson(String key, Map<String, Object?> map) {
+    if (key.startsWith('replay:')) return _replay(key, map);
     final id = key.startsWith('movie:') || key.startsWith('episode:')
         ? key.substring(key.indexOf(':') + 1)
         : null;
@@ -98,8 +126,48 @@ final class PlayItem {
     );
   }
 
+  /// `replay:<chaîne>:<début en s>` : le début est après le dernier `:`,
+  /// l'id de la chaîne entre les deux.
+  static PlayItem? _replay(String key, Map<String, Object?> map) {
+    final last = key.lastIndexOf(':');
+    final id = key.substring('replay:'.length, max(last, 'replay:'.length));
+    final start = asDate(asInt(key.substring(last + 1)));
+    final name = asString(map['name']);
+    final programme = asString(map['programme']);
+    final length = asInt(map['length']);
+    final offset = asInt(map['offset']);
+    final until = asDate(asInt(map['until']));
+    if (id.isEmpty ||
+        start == null ||
+        name == null ||
+        programme == null ||
+        length == null ||
+        length < 0 ||
+        offset == null ||
+        offset < -_maxOffset.inSeconds ||
+        offset > _maxOffset.inSeconds ||
+        until == null) {
+      return null;
+    }
+    return PlayItem.replay(
+      id: id,
+      name: name,
+      poster: asString(map['poster']),
+      replay: ReplaySlot(
+        programme: programme,
+        start: start,
+        length: Duration(seconds: length),
+        serverOffset: Duration(seconds: offset),
+        until: until,
+      ),
+    );
+  }
+
+  static const _maxOffset = Duration(hours: 14);
+
   /// Champs de l'entrée, sans la clé ([key]).
   Map<String, Object?> toJson() => {
+    if (replay case final replay?) ...replay.toJson(),
     if (isEpisode) ...{
       'seriesId': seriesId,
       'season': season,
@@ -108,7 +176,42 @@ final class PlayItem {
     },
     'name': name,
     'poster': ?poster,
-    'extension': extension,
+    if (!isReplay) 'extension': extension,
+  };
+}
+
+/// Le programme d'un replay (D-102) : de quoi redemander son adresse
+/// (`ServerClient.replayUri`) sans recharger la grille de la chaîne.
+final class ReplaySlot {
+  const ReplaySlot({
+    required this.programme,
+    required this.start,
+    required this.length,
+    required this.serverOffset,
+    required this.until,
+  });
+
+  /// Titre du programme.
+  final String programme;
+
+  /// Début du programme, UTC, à la seconde (il est dans la clé).
+  final DateTime start;
+
+  /// Durée du programme au guide (pas celle du fichier servi).
+  final Duration length;
+
+  /// Décalage de l'heure du serveur sur UTC au début du programme.
+  final Duration serverOffset;
+
+  /// Fin de l'archive pour ce programme : début + jours d'archive. Passée,
+  /// le serveur ne le sert plus.
+  final DateTime until;
+
+  Map<String, Object?> toJson() => {
+    'programme': programme,
+    'length': length.inSeconds,
+    'offset': serverOffset.inSeconds,
+    'until': until.millisecondsSinceEpoch ~/ 1000,
   };
 }
 
@@ -322,7 +425,9 @@ final class Library {
   final List<SavedChannel> recentChannels;
 
   /// Lit `library.json` ; les entrées illisibles sont ignorées une à une.
-  factory Library.fromJson(Object? json) {
+  /// Avec [now], un replay sorti de l'archive est écarté : la prochaine
+  /// écriture l'efface (D-102).
+  factory Library.fromJson(Object? json, {DateTime? now}) {
     final map = asMap(json);
     final channels = asMap(map['channels']);
     return Library(
@@ -332,7 +437,10 @@ final class Library {
       },
       progress: {
         for (final MapEntry(:key, :value) in asMap(map['progress']).entries)
-          key: ?Progress.fromJson(key, value),
+          if (Progress.fromJson(key, value) case final entry?
+              when now == null ||
+                  !(entry.item.replay?.until.isBefore(now) ?? false))
+            key: entry,
       },
       channelFavorites: _channels(channels['favorites']),
       recentChannels: _channels(channels['recent'])
@@ -435,10 +543,12 @@ final class Library {
   );
 
   /// Historique : tout ce qui a été lu, retirés de « Continuer à regarder »
-  /// et vus compris, du plus récent au plus ancien.
-  List<Progress> get history =>
-      progress.values.toList()
-        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  /// et vus compris, du plus récent au plus ancien. Sans les replays : leur
+  /// place dans l'écran Historique vient avec S091 (D-102).
+  List<Progress> get history => [
+    for (final entry in progress.values)
+      if (!entry.item.isReplay) entry,
+  ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
   /// « Vus » : ce qui porte la marque « vu » (fini, ou coché à la main), un
   /// film ou un épisode par entrée, du plus récent au plus ancien.
@@ -452,10 +562,11 @@ final class Library {
   /// épisode regardé en dernier quel que soit son numéro, même à peine
   /// commencé. Si cet épisode est fini ([Progress.finished]), l'accueil
   /// propose l'épisode suivant. Retirée, la série n'y est plus, sans
-  /// ressortir un épisode plus ancien.
+  /// ressortir un épisode plus ancien. Jamais un replay (D-098).
   List<Progress> get continueWatching {
     final latest = <String, Progress>{};
     for (final entry in progress.values) {
+      if (entry.item.isReplay) continue;
       final key = entry.item.seriesId ?? entry.item.key;
       if (latest[key] case final other?
           when !entry.updatedAt.isAfter(other.updatedAt)) {

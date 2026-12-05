@@ -27,7 +27,8 @@ final class LibraryStore {
       try {
         final text = file.readAsStringSync();
         if (text.trim().isEmpty) return const Library();
-        return Library.fromJson(jsonDecode(text));
+        // Les replays sortis de l'archive sont écartés (D-102).
+        return Library.fromJson(jsonDecode(text), now: DateTime.now());
       } on PathNotFoundException {
         return const Library();
       } on FileSystemException catch (e) {

@@ -126,8 +126,37 @@ final class Gen {
     return Favorite(key: key, name: text(), poster: poster(), addedAt: date());
   }
 
-  Progress progress() => Progress(
-    item: item(),
+  /// Date UTC à la seconde : ce que `library.json` garde d'un replay.
+  DateTime second() => DateTime.fromMillisecondsSinceEpoch(
+    date().millisecondsSinceEpoch ~/ 1000 * 1000,
+    isUtc: true,
+  );
+
+  /// Replay d'une chaîne (D-102). À part d'[item] : les tests des
+  /// téléchargements tirent [item], et un replay ne se télécharge pas.
+  PlayItem replay() => PlayItem.replay(
+    id: safeId(),
+    name: text(),
+    poster: chance() ? 'https://x.test/${safeId()}.png' : null,
+    replay: ReplaySlot(
+      programme: text(),
+      start: second(),
+      length: Duration(seconds: count()),
+      serverOffset: pick(const [
+        Duration.zero,
+        Duration(hours: 1),
+        Duration(hours: 2),
+        Duration(hours: -5),
+        Duration(hours: 5, minutes: 45),
+      ]),
+      // Toujours à venir : `LibraryStore.load` écarte un replay expiré
+      // (tests d'expiration à part, `library_json_test.dart`).
+      until: second().add(const Duration(days: 365 * 130)),
+    ),
+  );
+
+  Progress progress([PlayItem? played]) => Progress(
+    item: played ?? item(),
     position: Duration(seconds: count()),
     duration: Duration(seconds: count()),
     watched: chance(),
@@ -151,6 +180,9 @@ final class Gen {
     }
     for (var i = 0; i < between(0, 6); i++) {
       library = library.withProgress(progress());
+    }
+    for (var i = 0; i < between(0, 3); i++) {
+      library = library.withProgress(progress(replay()));
     }
     for (var i = 0; i < between(0, 4); i++) {
       library = library.withChannelFavorite(savedChannel());

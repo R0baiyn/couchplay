@@ -297,6 +297,29 @@ void main() {
     expect(fileNameOf(_episode), 'episode-34.mp4');
   });
 
+  test('un replay ne se télécharge pas, ni relu de downloads.json (D-102)', () {
+    final replay = PlayItem.replay(
+      id: '9001',
+      name: 'Chaîne 1',
+      replay: ReplaySlot(
+        programme: 'Journal',
+        start: DateTime.utc(2026, 12, 4, 19),
+        length: const Duration(minutes: 45),
+        serverOffset: const Duration(hours: 1),
+        until: DateTime.utc(2099),
+      ),
+    );
+    expect(isDownloadable(replay), isFalse);
+    expect(
+      Download.fromJson(replay.key, {
+        ...replay.toJson(),
+        'extension': 'ts',
+        'status': 'ready',
+      }),
+      isNull,
+    );
+  });
+
   test("nom d'affiche : tiré de la clé, jamais de l'URL", () {
     expect(posterNameOf(_movie), 'poster-movie-12');
     expect(posterNameOf(_episode), 'poster-series-5');

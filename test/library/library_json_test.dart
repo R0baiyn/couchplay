@@ -197,6 +197,164 @@ void main() {
     });
   });
 
+  group('replay (D-102)', () {
+    final start = DateTime.utc(2026, 12, 4, 19);
+    final replay = PlayItem.replay(
+      id: '9001',
+      name: 'Chaîne 1 HD',
+      poster: 'https://example.com/logo/1.png',
+      replay: ReplaySlot(
+        programme: 'Journal',
+        start: start,
+        length: const Duration(minutes: 45),
+        serverOffset: const Duration(hours: 1),
+        until: start.add(const Duration(days: 10)),
+      ),
+    );
+    Progress progress(PlayItem item) => Progress(
+      item: item,
+      position: const Duration(minutes: 12),
+      duration: const Duration(minutes: 46),
+      updatedAt: start.add(const Duration(hours: 1)),
+    );
+
+    test(
+      'aller-retour : clé `replay:<chaîne>:<début en s>`, champs gardés',
+      () {
+        final library = const Library().withProgress(progress(replay));
+        final json = jsonDecode(_encode(library)) as Map<String, Object?>;
+        final entries = json['progress']! as Map<String, Object?>;
+        expect(entries.keys, ['replay:9001:1796410800']);
+        expect(entries.values.single, {
+          'programme': 'Journal',
+          'length': 2700,
+          'offset': 3600,
+          'until': 1797274800,
+          'name': 'Chaîne 1 HD',
+          'poster': 'https://example.com/logo/1.png',
+          'position': 720,
+          'duration': 2760,
+          'watched': false,
+          'hidden': false,
+          'updatedAt': '2026-12-04T20:00:00.000Z',
+        });
+        final back = Library.fromJson(json).progress.values.single;
+        expect(back.item.isReplay, isTrue);
+        expect(back.item.key, replay.key);
+        expect(back.item.id, '9001');
+        expect(back.item.name, 'Chaîne 1 HD');
+        expect(back.item.poster, 'https://example.com/logo/1.png');
+        final slot = back.item.replay!;
+        expect(slot.programme, 'Journal');
+        expect(slot.start, start);
+        expect(slot.start.isUtc, isTrue);
+        expect(slot.length, const Duration(minutes: 45));
+        expect(slot.serverOffset, const Duration(hours: 1));
+        expect(slot.until, start.add(const Duration(days: 10)));
+        expect(back.position, const Duration(minutes: 12));
+        expect(_encode(Library.fromJson(json)), _encode(library));
+      },
+    );
+
+    test('200 replays générés : relus à l\'identique', () {
+      final gen = Gen(44);
+      for (var i = 0; i < 200; i++) {
+        final library = const Library().withProgress(
+          gen.progress(gen.replay()),
+        );
+        final first = _encode(library);
+        final back = Library.fromJson(jsonDecode(first));
+        expect(back.progress.values.single.item.isReplay, isTrue);
+        expect(_encode(back), first, reason: 'itération $i');
+      }
+    });
+
+    test('entrée `replay:` illisible : ignorée seule', () {
+      final good = replay.toJson();
+      final library = Library.fromJson({
+        'progress': {
+          'movie:1': {'name': 'Film', 'extension': 'mkv'},
+          replay.key: good,
+          'replay:9001:abc': good,
+          'replay:9001:0': good,
+          'replay:9001:-5': good,
+          'replay::1796410800': good,
+          'replay:1796410800': good,
+          'replay:9001:1796410801': {...good}..remove('programme'),
+          'replay:9001:1796410802': {...good}..remove('name'),
+          'replay:9001:1796410803': {...good, 'length': 'x'},
+          'replay:9001:1796410804': {...good, 'offset': null},
+          'replay:9001:1796410805': {...good, 'until': 'jamais'},
+          'replay:9001:1796410806': {...good, 'until': 0},
+          // Décalage invraisemblable (au-delà de ± 14 h).
+          'replay:9001:1796410807': {...good, 'offset': 86400},
+          // Clé d'une chaîne dont l'id contient `:` : le début est après le
+          // dernier.
+          'replay:a:b:1796410800': good,
+        },
+      });
+      expect(library.progress.keys, [
+        'movie:1',
+        replay.key,
+        'replay:a:b:1796410800',
+      ]);
+      expect(library.progress['replay:a:b:1796410800']!.item.id, 'a:b');
+    });
+
+    test('expiré (maintenant après la limite) : écarté à la lecture', () {
+      final json = const Library().withProgress(progress(replay)).toJson();
+      final until = replay.replay!.until;
+      expect(Library.fromJson(json, now: until).progress, hasLength(1));
+      expect(
+        Library.fromJson(
+          json,
+          now: until.add(const Duration(seconds: 1)),
+        ).progress,
+        isEmpty,
+      );
+      // Sans date : rien n'est écarté (aller-retour des tests).
+      expect(Library.fromJson(json).progress, hasLength(1));
+    });
+
+    test(
+      'expiré : le magasin ne le relit pas, la réécriture l\'efface',
+      () async {
+        final old = PlayItem.replay(
+          id: '9002',
+          name: 'Chaîne 2',
+          replay: ReplaySlot(
+            programme: 'Vieux',
+            start: DateTime.utc(2020),
+            length: const Duration(hours: 1),
+            serverOffset: Duration.zero,
+            until: DateTime.utc(2020, 1, 4),
+          ),
+        );
+        final fresh = PlayItem.replay(
+          id: '9003',
+          name: 'Chaîne 3',
+          replay: ReplaySlot(
+            programme: 'Récent',
+            start: DateTime.utc(2099),
+            length: const Duration(hours: 1),
+            serverOffset: Duration.zero,
+            until: DateTime.utc(2099, 1, 4),
+          ),
+        );
+        await LibraryStore(file).save(
+          const Library()
+              .withProgress(progress(old))
+              .withProgress(progress(fresh)),
+        );
+        expect(file.readAsStringSync(), contains(old.key));
+        final loaded = LibraryStore(file).load();
+        expect(loaded.progress.keys, [fresh.key]);
+        await LibraryStore(file).save(loaded);
+        expect(file.readAsStringSync(), isNot(contains(old.key)));
+      },
+    );
+  });
+
   test("titre d'épisode enregistré avec le préfixe du fournisseur : relu "
       'sans lui (D-061)', () {
     final item = PlayItem.fromJson('episode:7', {
