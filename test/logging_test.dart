@@ -176,6 +176,25 @@ void main() {
       });
     });
 
+    test("masque l'hôte et le jeton de la redirection d'un replay", () {
+      // La forme `/timeshift/…` répond 302 vers un autre hôte, jeton dans le
+      // chemin : `/t/v2.1.<jeton>/<id>.ts`.
+      hosts.forEach((raw, shown) {
+        expect(
+          redact('Failed to open http://$raw/t/v2.1.12-ab3f/42.ts'),
+          'Failed to open http://$shown/t/***/42.ts',
+          reason: raw,
+        );
+        expect(
+          redact('Location: https://$raw/t/v2.1.zZ_9-x/7819.ts?x=1'),
+          'Location: https://$shown/t/***/7819.ts?x=1',
+          reason: raw,
+        );
+      });
+      // Jeton seul, sans hôte : masqué aussi.
+      expect(redact('GET /t/v2.1.12-ab3f/42.ts'), 'GET /t/***/42.ts');
+    });
+
     test('masque aussi une URL déjà privée de ses identifiants', () {
       expect(
         redact('Lecture : Failed to open $host/series/***/***/42.mkv'),

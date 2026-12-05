@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:dio/dio.dart';
 
@@ -269,13 +270,44 @@ final class ServerClient {
   /// Mêmes précautions que [streamUri].
   Uri liveStreamUri(String id) => _stream('live', '$id.ts');
 
-  Uri _stream(String path, String file) {
-    final segments = [
-      username,
-      password,
-      file,
-    ].map(Uri.encodeComponent).join('/');
-    return Uri.parse('$host/$path/$segments');
+  /// Adresse du replay d'une chaîne à archive, de [start] (UTC ou local)
+  /// pendant [duration] : `/timeshift/U/P/<min>/<AAAA-MM-JJ:HH-MM>/<id>.ts`.
+  /// Le serveur lit le début à **son** heure locale : [serverOffset] est son
+  /// décalage sur UTC à cet instant (`serverOffset` de `server_time.dart`).
+  /// Début arrondi à la minute inférieure, minutes comptées pour couvrir la
+  /// fin. Mêmes précautions que [streamUri] ; le serveur répond par une
+  /// redirection vers un autre hôte, à jeton (`redact` masque les deux).
+  Uri replayUri(
+    String channelId,
+    DateTime start,
+    Duration duration,
+    Duration serverOffset,
+  ) {
+    final utc = start.toUtc();
+    final from = DateTime.utc(
+      utc.year,
+      utc.month,
+      utc.day,
+      utc.hour,
+      utc.minute,
+    );
+    final seconds = utc.add(duration).difference(from).inSeconds;
+    final minutes = max(1, (seconds / 60).ceil());
+    final t = from.add(serverOffset);
+    // Date en chiffres seulement : pas encodée, `:` y reste tel quel.
+    final date =
+        '${t.year.toString().padLeft(4, '0')}-${_two(t.month)}-${_two(t.day)}'
+        ':${_two(t.hour)}-${_two(t.minute)}';
+    return _stream('timeshift', '$channelId.ts', before: '$minutes/$date/');
+  }
+
+  static String _two(int n) => n.toString().padLeft(2, '0');
+
+  Uri _stream(String path, String file, {String before = ''}) {
+    final credentials = [username, password].map(Uri.encodeComponent).join('/');
+    return Uri.parse(
+      '$host/$path/$credentials/$before${Uri.encodeComponent(file)}',
+    );
   }
 
   /// Libère les connexions. Le client n'est plus utilisable ensuite.

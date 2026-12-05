@@ -343,4 +343,88 @@ void main() {
       );
     });
   });
+
+  group('adresse d\'un replay', () {
+    const hour = Duration(hours: 1);
+    final client = _client(FakeAdapter.replying(''));
+
+    test('`/timeshift/U/P/<min>/<AAAA-MM-JJ:HH-MM>/<id>.ts`, heure du '
+        'serveur', () {
+      // 19:00 UTC en hiver = 20:00 à l'heure d'un serveur en UTC + 1.
+      expect(
+        client
+            .replayUri(
+              '9001',
+              DateTime.utc(2026, 12, 4, 19),
+              const Duration(minutes: 45),
+              hour,
+            )
+            .toString(),
+        'http://example.com/timeshift/jean%20dupont/p%26s%231/45/2026-12-04:20-00/9001.ts', // pre-push:allow : valeur de test fictive
+      );
+    });
+
+    test('hiver et été : le décalage du moment, pas une constante', () {
+      String date(DateTime start, Duration offset) =>
+          client.replayUri('1', start, hour, offset).pathSegments[4];
+      // 18:00 UTC : 19:00 en hiver (UTC + 1), 20:00 en été (UTC + 2).
+      expect(date(DateTime.utc(2026, 1, 15, 18), hour), '2026-01-15:19-00');
+      expect(
+        date(DateTime.utc(2026, 7, 15, 18), const Duration(hours: 2)),
+        '2026-07-15:20-00',
+      );
+      // Le décalage fait changer de jour ; un serveur à l'ouest d'UTC aussi.
+      expect(date(DateTime.utc(2026, 3, 1, 23, 30), hour), '2026-03-02:00-30');
+      expect(date(DateTime.utc(2026, 3, 1, 2), -hour * 5), '2026-02-28:21-00');
+      expect(
+        date(DateTime.utc(2026, 3, 1, 2), Duration.zero),
+        '2026-03-01:02-00',
+      );
+    });
+
+    test('début arrondi à la minute, fin du programme couverte', () {
+      List<String> segments(DateTime start, Duration length) =>
+          client.replayUri('1', start, length, Duration.zero).pathSegments;
+      // 20:00:30 → 20:00, et 45 min + 30 s demandées : 46 min.
+      expect(
+        segments(
+          DateTime.utc(2026, 12, 4, 20, 0, 30),
+          const Duration(minutes: 45),
+        ),
+        containsAllInOrder(['46', '2026-12-04:20-00']),
+      );
+      // Durée exacte : pas de minute en plus ; durée nulle : 1 min.
+      expect(
+        segments(DateTime.utc(2026, 12, 4, 20), const Duration(minutes: 45))[3],
+        '45',
+      );
+      expect(segments(DateTime.utc(2026, 12, 4, 20), Duration.zero)[3], '1');
+      // Date locale à la seconde près : elle est lue en UTC.
+      expect(
+        segments(DateTime(2026, 12, 4, 20), hour)[4],
+        segments(DateTime(2026, 12, 4, 20).toUtc(), hour)[4],
+      );
+    });
+
+    test('identifiants et id encodés, `:` de la date laissé tel quel', () {
+      final uri = client.replayUri(
+        'a/b',
+        DateTime.utc(2026, 12, 4, 20),
+        hour,
+        Duration.zero,
+      );
+      expect(uri.path, endsWith('/60/2026-12-04:20-00/a%2Fb.ts'));
+      expect(uri.toString(), isNot(contains('%3A')));
+    });
+
+    test('adresse masquée par le motif `timeshift`, hôte compris', () {
+      final url = client
+          .replayUri('9001', DateTime.utc(2026, 12, 4, 19), hour, hour)
+          .toString();
+      expect(
+        redact(url),
+        'http://***/timeshift/***/***/60/2026-12-04:20-00/9001.ts',
+      );
+    });
+  });
 }

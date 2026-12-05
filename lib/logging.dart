@@ -41,10 +41,15 @@ final _homePath = RegExp(
   caseSensitive: false,
 );
 // Direct sans préfixe : http://hôte:port/U/P/42 ou /42.ts
+// Pas la redirection d'un replay (`/t/v2.1.<jeton>/…`), masquée à part.
 final _shortLivePath = RegExp(
-  '(://$_segment/)$_credential/$_credential'
+  '(://$_segment/)(?!t/v\\d)$_credential/$_credential'
   r'''(?=/\d+(?:\.\w+)?(?:$|[\s?#"'/]))''',
 );
+
+// Redirection d'un replay : `/timeshift/…` répond 302 vers un autre hôte,
+// jeton d'accès dans le chemin (`/t/v2.1.<jeton>/<id>.ts`).
+final _replayToken = RegExp('(/t/)v\\d$_segment(?=/)');
 
 // Hôte (nom, IPv4 ou IPv6 entre crochets) d'une URL du serveur : reconnue à ce
 // qui suit (chemin de flux, direct court, `player_api.php`, `get.php`, query
@@ -54,6 +59,7 @@ const _host = r'''(?:\[[0-9a-f:.]+\]|[^/\s:?#@"'\[\]]+)''';
 final _serverHost = RegExp(
   '(://)$_host(?=(?::\\d+)?/(?:'
   '(?:movie|series|live|timeshift)/$_credential/$_credential/'
+  '|t/v\\d$_segment/'
   '|$_credential/$_credential/\\d+(?:\\.\\w+)?(?:\$|[\\s?#"\'/])'
   '|[^\\s"\']*?(?:(?:player_api|get)\\.php'
   r'''|(?:[?&]|\\u0026)(?:username|password)=)'''
@@ -75,6 +81,7 @@ String redact(String text, {Iterable<String> secrets = const []}) {
       .replaceAllMapped(_userInfo, (m) => '${m[1]}$_mask:$_mask@')
       .replaceAllMapped(_streamPath, (m) => '${m[1]}$_mask/$_mask')
       .replaceAllMapped(_shortLivePath, (m) => '${m[1]}$_mask/$_mask')
+      .replaceAllMapped(_replayToken, (m) => '${m[1]}$_mask')
       .replaceAllMapped(_homePath, (m) => '${m[1]}$_mask');
 
   final variants = <String>{
