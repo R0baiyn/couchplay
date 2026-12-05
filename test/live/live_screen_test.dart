@@ -845,14 +845,15 @@ void main() {
       expect(byKey('live.categoryTile.replay'), findsNothing);
     });
 
-    testWidgets('« Replay » : les chaînes à archive par numéro, avec ⟲', (
-      tester,
-    ) async {
+    testWidgets('« Replay » : les chaînes à archive par numéro, avec ⟲ ; '
+        'pas de ⟲ dans une catégorie ordinaire (D-108)', (tester) async {
       await pump(tester);
-      expect(inChannel('9001', find.byIcon(Icons.replay)), findsOneWidget);
-      expect(inChannel('9003', find.byIcon(Icons.replay)), findsNothing);
+      // 9001 a une archive, dans la catégorie ordinaire 104.
+      expect(byKey('live.channel.9001'), findsOneWidget);
+      expect(inChannel('9001', find.byIcon(Icons.replay)), findsNothing);
 
       await tap(tester, 'live.categoryTile.replay');
+      expect(inChannel('9001', find.byIcon(Icons.replay)), findsOneWidget);
       expect(byKey('live.channel.9001'), findsOneWidget);
       expect(byKey('live.channel.9002'), findsOneWidget);
       expect(byKey('live.channel.9003'), findsNothing);

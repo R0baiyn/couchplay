@@ -144,6 +144,7 @@ class _ChannelListState extends ConsumerState<ChannelList> {
                     tiles: _tiles,
                     onOpen: () => widget.onOpen(channels[i], channels),
                     onRemove: recent ? () => _removeRecent(channels, i) : null,
+                    replayMark: widget.categoryId == replayCategory.id,
                   ),
                 ),
               ),
@@ -175,6 +176,7 @@ class ChannelTile extends ConsumerStatefulWidget {
     required this.onOpen,
     this.onRemove,
     this.guide = true,
+    this.replayMark = false,
   });
 
   final Channel channel;
@@ -185,6 +187,9 @@ class ChannelTile extends ConsumerStatefulWidget {
   /// Faux dans la recherche : pas de « en cours », qui chargerait le guide
   /// (plusieurs Mo) à chaque fois que la section des chaînes apparaît.
   final bool guide;
+
+  /// ⟲ d'une chaîne à archive : seulement dans « Replay » (D-108).
+  final bool replayMark;
 
   /// Hauteur fixe d'une rangée : certaines catégories comptent des centaines
   /// de chaînes. Laisse la place d'une seconde ligne sous le nom.
@@ -265,7 +270,8 @@ class _ChannelTileState extends ConsumerState<ChannelTile> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (channel.archiveDays > 0) const ReplayMark(),
+              if (widget.replayMark && channel.archiveDays > 0)
+                const ReplayMark(),
             ],
           ),
         ),
