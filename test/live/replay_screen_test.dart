@@ -342,6 +342,55 @@ void main() {
     expect(screen.startAt, const Duration(minutes: 12));
   });
 
+  group('télécommande', () {
+    /// Programme qui a le focus (titre), ou null.
+    String? focused() {
+      final context = FocusManager.instance.primaryFocus?.context;
+      final key = context?.findAncestorWidgetOfExactType<ListTile>()?.key;
+      for (final (start, _, title, _) in _grid) {
+        if (key == ValueKey(_key(start))) return title;
+      }
+      return null;
+    }
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await settle(tester);
+    }
+
+    testWidgets('focus de départ sur le programme en cours ; ↓ ↑ dans la '
+        'liste ; → ← changent de jour', (tester) async {
+      await pump(tester);
+      expect(focused(), 'En direct');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(), 'Le journal');
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focused(), 'En direct');
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(focused(), 'Nuit');
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(focused(), 'Mercredi soir');
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(focused(), 'En direct');
+      // Pas de jour avant aujourd'hui : rien ne bouge.
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(focused(), 'En direct');
+    });
+
+    testWidgets('OK ouvre le programme ; au retour du lecteur, le focus lui '
+        'revient', (tester) async {
+      await pump(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.select);
+      expect(find.byType(PlayerScreen), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(find.byType(PlayerScreen), findsNothing);
+      expect(focused(), 'Le journal');
+    });
+  });
+
   testWidgets('téléphone en portrait : jours en puces défilantes, rien ne '
       'déborde', (tester) async {
     await pump(tester, size: const Size(360, 740));
