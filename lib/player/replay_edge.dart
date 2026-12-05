@@ -58,5 +58,13 @@ final class ReplayEdge {
     return true;
   }
 
+  /// Annule la réouverture prévue (retour en arrière pendant l'attente) ;
+  /// vrai s'il y en avait une.
+  bool cancel() {
+    final pending = _reopen?.isActive ?? false;
+    _reopen?.cancel();
+    return pending;
+  }
+
   void dispose() => _reopen?.cancel();
 }

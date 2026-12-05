@@ -66,6 +66,9 @@ void main() {
   /// 302 vers [_redirect].
   late FakeAdapter server;
 
+  /// Le serveur refuse désormais le replay (404 : sorti de l'archive).
+  var refused = false;
+
   setUp(() => root = Directory.systemTemp.createTempSync('couchplay_replay_'));
   tearDown(() {
     try {
@@ -104,8 +107,9 @@ void main() {
     required Duration file,
   }) async {
     player = FakePlayer()..duration = file;
+    refused = false;
     server = FakeAdapter(
-      (options) async => options.uri.path.contains('/timeshift/')
+      (options) async => !refused && options.uri.path.contains('/timeshift/')
           ? ResponseBody.fromString(
               '',
               302,
@@ -319,6 +323,46 @@ void main() {
     expect(player.urls.last, player.urls.first);
     expect(server.calls, 2, reason: 'adresse redemandée à chaque ouverture');
     expect(player.opened.last.start, const Duration(minutes: 13));
+    await close(tester);
+  });
+
+  testWidgets('réouverture au bord refusée par le serveur : le message '
+      's\'affiche', (tester) async {
+    final start = DateTime.now().toUtc().subtract(const Duration(minutes: 13));
+    final live = _replay(start, length: const Duration(minutes: 65));
+    await mount(tester, live, file: const Duration(minutes: 13));
+    await open(tester);
+    player
+      ..position = const Duration(minutes: 13)
+      ..cut();
+    await run(tester);
+    refused = true;
+
+    await run(tester, const Duration(seconds: 61));
+    await run(tester);
+    expect(server.calls, 2);
+    expect(byKey('player.error'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('retour en arrière pendant l\'attente du bord : l\'attente '
+      'est annulée, la lecture continue', (tester) async {
+    final start = DateTime.now().toUtc().subtract(const Duration(minutes: 13));
+    final live = _replay(start, length: const Duration(minutes: 65));
+    await mount(tester, live, file: const Duration(minutes: 13));
+    await open(tester);
+    player
+      ..position = const Duration(minutes: 13)
+      ..cut();
+    await run(tester);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    player.position = const Duration(minutes: 12);
+    (player.stream as FakePlayerStream).completions.add(false);
+    await run(tester);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await run(tester, const Duration(seconds: 61));
+    expect(player.urls, hasLength(1), reason: 'pas de réouverture');
     await close(tester);
   });
 

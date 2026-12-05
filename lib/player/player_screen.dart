@@ -119,6 +119,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // Retour en arrière pendant le compte à rebours : on regarde encore.
     if (!completed) {
       if (_nextUp.next != null) _cancelNext();
+      if (_edge.cancel()) setState(() => _opening = false);
       return;
     }
     if (_opening) return;
@@ -189,6 +190,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // Une ouverture remplacée (écran fermé, épisode suivant lancé) ne touche
     // plus à l'écran ni au flux : ils ne sont plus les siens.
     bool current() => mounted && ticket == _ticket;
+    // Sans ticket, l'échec vient d'avant mpv (nom introuvable, redirection
+    // d'un replay) : il est le nôtre.
+    bool shown() => mounted && (ticket == null || current());
     try {
       final source = await _streams.openItem(
         _playback,
@@ -226,15 +230,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     } on PlaybackAbandoned {
       return;
     } on NameNotResolved catch (e) {
-      if (mounted && (ticket == null || current())) {
-        setState(() => _error = e.message);
-      }
+      if (shown()) setState(() => _error = e.message);
     } on PlaybackFailed catch (e) {
-      if (current()) setState(() => _error = e.message);
+      if (shown()) setState(() => _error = e.message);
     } finally {
-      if (mounted && (ticket == null || current())) {
-        setState(() => _opening = false);
-      }
+      if (shown()) setState(() => _opening = false);
     }
   }
 
