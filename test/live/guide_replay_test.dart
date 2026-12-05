@@ -447,6 +447,48 @@ void main() {
     expectShown(tester, cell('9001', hour(1)));
   });
 
+  testWidgets('replay remplacé par le direct (programme suivant, S092) : la '
+      'grille ne reprend pas le focus dessous ; au retour, la case', (
+    tester,
+  ) async {
+    await pump(tester);
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await settle(tester);
+    await tester.tap(byKey('live.guide.replay'));
+    await settle(tester);
+
+    // Comme `replaceWithLivePlayer` : le direct remplace le lecteur.
+    unawaited(
+      Navigator.of(tester.element(find.byType(PlayerScreen))).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: TextButton(
+              key: const ValueKey('test.direct'),
+              autofocus: true,
+              onPressed: () {},
+              child: const Text('direct'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(focused(), isNull, reason: 'focus resté au direct');
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<TextButton>()
+          ?.key,
+      const ValueKey('test.direct'),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expectShown(tester, cell('9001', hour(1)));
+  });
+
   testWidgets('grille de la chaîne illisible : « Regarder le replay » le dit, '
       'rien ne s’ouvre', (tester) async {
     failing = {'9001'};

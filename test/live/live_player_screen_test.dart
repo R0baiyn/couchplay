@@ -10,6 +10,7 @@ import 'package:couchplay/live/guide.dart';
 import 'package:couchplay/live/live_player_screen.dart';
 import 'package:couchplay/live/live_providers.dart';
 import 'package:couchplay/live/live_tuner.dart';
+import 'package:couchplay/live/replay_next.dart';
 import 'package:couchplay/player/playback.dart';
 import 'package:couchplay/television.dart';
 import 'package:flutter/material.dart';
@@ -485,5 +486,29 @@ void main() {
     expect(byKey('player.volume'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await close(tester);
+  });
+
+  testWidgets('direct à la suite d\'un replay : il remplace l\'écran '
+      'courant, sans s\'empiler ; le flux d\'avant est fermé (D-098)', (
+    tester,
+  ) async {
+    await open(tester);
+    await afterZap(tester);
+    final stops = player.stops;
+    replaceWithLivePlayer(
+      tester.element(find.byType(LivePlayerScreen)),
+      _channels[0],
+      _channels,
+    );
+    await run(tester, const Duration(seconds: 1));
+    await afterZap(tester);
+    expect(find.byType(LivePlayerScreen), findsOneWidget);
+    expect(player.urls.last, _url('9001'));
+    expect(player.stops, greaterThan(stops));
+
+    // Un seul retour ramène à l'écran d'avant le lecteur.
+    await close(tester);
+    expect(find.byType(LivePlayerScreen), findsNothing);
+    expect(byKey('test.open'), findsOneWidget);
   });
 }

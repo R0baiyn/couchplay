@@ -17,8 +17,10 @@ import 'catalog/catalog_settings_screen.dart';
 import 'downloads/downloads.dart';
 import 'downloads/downloads_folder.dart';
 import 'live/live_settings_view.dart';
+import 'live/replay_next.dart';
 import 'logging.dart';
 import 'orientation.dart';
+import 'player/player_next_up.dart';
 import 'server/cloudflare_dns.dart';
 import 'television.dart';
 import 'update/android_installer.dart';
@@ -121,6 +123,9 @@ ProviderContainer startApp({
       catalogSettingsSectionsProvider.overrideWithValue(const [
         LiveCategorySettings(),
       ]),
+      // Le lecteur ne connaît pas le direct (D-084) : le programme qui suit
+      // un replay vient de lui (D-098).
+      nextProgrammeProvider.overrideWith(liveNextProgramme),
       if (updater != null) updaterProvider.overrideWithValue(updater),
     ],
   );

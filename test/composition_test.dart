@@ -6,6 +6,7 @@ import 'package:couchplay/catalog/catalog_settings_screen.dart';
 import 'package:couchplay/live/live_settings_view.dart';
 import 'package:couchplay/logging.dart';
 import 'package:couchplay/main.dart';
+import 'package:couchplay/player/player_next_up.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +15,7 @@ import 'support/settle.dart';
 
 void main() {
   testWidgets('l\'app lancée a la section « Chaînes » dans les réglages du '
-      'catalogue', (tester) async {
+      'catalogue et le programme suivant du direct', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     final root = Directory.systemTemp.createTempSync('couchplay_composition_');
     addTearDown(() => root.deleteSync(recursive: true));
@@ -34,6 +35,8 @@ void main() {
       container.read(catalogSettingsSectionsProvider),
       contains(isA<LiveCategorySettings>()),
     );
+    // Sans cette surcharge, aucun programme ne suivrait un replay (D-098).
+    expect(container.read(nextProgrammeProvider), isNot(same(noNextProgramme)));
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
     // Le journal est dans `root` : fermé avant l'effacement (Windows).
