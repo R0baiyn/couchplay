@@ -99,6 +99,20 @@ Future<void> settledPageBack(WidgetTester tester) async {
   await tester.pageBack();
 }
 
+/// Le focus est sur un élément de [finder] ou à l'intérieur.
+bool focused(Finder finder) {
+  final context = FocusManager.instance.primaryFocus?.context;
+  if (context == null) return false;
+  return find
+      .ancestor(
+        of: find.byElementPredicate((element) => element == context),
+        matching: finder,
+        matchRoot: true,
+      )
+      .evaluate()
+      .isNotEmpty;
+}
+
 /// Fait tourner l'app en temps réel pendant [duration].
 Future<void> runFor(WidgetTester tester, Duration duration) async {
   final clock = Stopwatch()..start();
@@ -281,6 +295,10 @@ final class FakeServer {
 
   /// Nombre de requêtes `GET` reçues pour [path].
   int requests(String path) => 'GET $path '.allMatches('$_output').length;
+
+  /// Nombre de requêtes `GET` dont le chemin commence par [prefix].
+  int requestsStartingWith(String prefix) =>
+      'GET $prefix'.allMatches('$_output').length;
 
   /// Adresse à saisir dans le formulaire de compte : jamais de nom à
   /// résoudre, donc jamais de sortie sur le réseau.

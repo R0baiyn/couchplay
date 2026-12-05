@@ -7,7 +7,6 @@ import 'dart:io';
 import 'package:couchplay/live/guide_cell_view.dart';
 import 'package:couchplay/logging.dart';
 import 'package:couchplay/player/playback.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -99,7 +98,7 @@ void main() {
     await _closePlayer(tester);
     await waitUntil(
       tester,
-      () => _focused(byKey('live.channel.9003')),
+      () => focused(byKey('live.channel.9003')),
       what: 'le focus sur la chaîne regardée',
     );
     await tester.tap(byKey('live.favorite.9003'));
@@ -128,14 +127,14 @@ void main() {
     final cell = byKeyPrefix('live.guide.9001.');
     await waitUntil(
       tester,
-      () => _focused(cell),
+      () => focused(cell),
       what: 'le focus sur un programme de la 1re chaîne',
     );
     expect(byKey('live.guide.nowLine'), findsOneWidget);
-    final focused = tester
+    final held = tester
         .widgetList<GuideCell>(cell)
-        .singleWhere((c) => _focused(find.byWidget(c)));
-    expect(focused.slot.programme, isNotNull);
+        .singleWhere((c) => focused(find.byWidget(c)));
+    expect(held.slot.programme, isNotNull);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await waitSettled(tester, byKey('live.player'));
     expect(byKey('live.guide.detail'), findsNothing);
@@ -242,18 +241,4 @@ Future<HttpClient> _openStream(FakeServer server, String user, int id) async {
   // Fermé de force : la lecture finit en erreur, attendue.
   response.listen((_) {}, onError: (_) {});
   return client;
-}
-
-/// Le focus est sur un élément de [finder] ou à l'intérieur.
-bool _focused(Finder finder) {
-  final context = FocusManager.instance.primaryFocus?.context;
-  if (context == null) return false;
-  return find
-      .ancestor(
-        of: find.byElementPredicate((element) => element == context),
-        matching: finder,
-        matchRoot: true,
-      )
-      .evaluate()
-      .isNotEmpty;
 }
