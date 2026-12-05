@@ -12,10 +12,16 @@ class PlayerProgressBar extends StatefulWidget {
     super.key,
     required this.player,
     required this.onSeek,
+    this.length,
   });
 
   final Player player;
   final VoidCallback onSeek;
+
+  /// Durée affichée à la place de celle du fichier : celle du programme d'un
+  /// replay, dont le fichier dure un peu plus, ou moins s'il est en cours
+  /// (instantané jusqu'à sa requête). On ne saute jamais au-delà du fichier.
+  final Duration? length;
 
   @override
   State<PlayerProgressBar> createState() => PlayerProgressBarState();
@@ -82,7 +88,9 @@ class PlayerProgressBarState extends State<PlayerProgressBar> {
     return KeyEventResult.handled;
   }
 
-  void _seekTo(double seconds) {
+  void _seekTo(double target) {
+    final file = widget.player.state.duration.inSeconds;
+    final seconds = file > 0 ? target.clamp(0, file).toDouble() : target;
     widget.player.seek(Duration(seconds: seconds.round()));
     _release?.cancel();
     setState(() => _held = seconds);
@@ -99,7 +107,8 @@ class PlayerProgressBarState extends State<PlayerProgressBar> {
       stream: _total,
       initialData: player.state.duration.inSeconds,
       builder: (context, total) {
-        final max = (total.data ?? 0).toDouble();
+        final file = (total.data ?? 0).toDouble();
+        final max = widget.length?.inSeconds.toDouble() ?? file;
         return StreamBuilder<int>(
           stream: _seconds,
           initialData: player.state.position.inSeconds,
@@ -118,6 +127,8 @@ class PlayerProgressBarState extends State<PlayerProgressBar> {
                     focusNode: _focus,
                     value: max > 0 ? current.clamp(0, max) : 0,
                     max: max > 0 ? max : 1,
+                    // Ce que le fichier d'un replay en cours couvre.
+                    secondaryTrackValue: file > 0 && file < max ? file : null,
                     onChanged: max > 0
                         ? (value) {
                             _release?.cancel();

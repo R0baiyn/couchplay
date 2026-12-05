@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,9 +19,10 @@ final class NameNotResolved implements Exception {
       'Serveur introuvable : Cloudflare ne connaît pas son nom.';
 }
 
-/// Flux d'un contenu sur le compte actif, ou `null` sans compte. Le nom du
-/// serveur est résolu par Cloudflare, comme pour le reste de l'app ; seule
-/// cette résolution peut échouer ici : [NameNotResolved].
+/// Flux d'un contenu (film, épisode ou replay) sur le compte actif, ou
+/// `null` sans compte. Le nom du serveur est résolu par Cloudflare, comme
+/// pour le reste de l'app ; seule cette résolution peut échouer ici :
+/// [NameNotResolved].
 Future<PlayRequest?> requestFor(
   WidgetRef ref,
   PlayItem item, {
@@ -30,11 +32,18 @@ Future<PlayRequest?> requestFor(
 }) => streamRequest(
   ref,
   title: item.title,
-  uri: (client) => client.streamUri(
-    item.isEpisode ? ContentKind.series : ContentKind.movies,
-    item.id,
-    item.extension,
-  ),
+  uri: (client) => switch (item.replay) {
+    // Toujours le début du programme : la position va dans `start`. Adresse
+    // redemandée à chaque ouverture : la durée de vie du jeton est inconnue.
+    final slot? => client.redirectTarget(
+      client.replayUri(item.id, slot.start, slot.length, slot.serverOffset),
+    ),
+    null => client.streamUri(
+      item.isEpisode ? ContentKind.series : ContentKind.movies,
+      item.id,
+      item.extension,
+    ),
+  },
   audioLanguage: audioLanguage,
   subtitleLanguage: subtitleLanguage,
   start: start,
@@ -42,11 +51,12 @@ Future<PlayRequest?> requestFor(
 
 /// Comme [requestFor], pour l'adresse [uri] d'un flux du compte actif (une
 /// chaîne du direct par exemple) : User-Agent, identifiants à masquer et
-/// nom résolu par Cloudflare.
+/// nom résolu par Cloudflare. Une adresse qui demande le serveur avant
+/// (redirection d'un replay) échoue comme un flux : [PlaybackFailed].
 Future<PlayRequest?> streamRequest(
   WidgetRef ref, {
   required String title,
-  required Uri Function(ServerClient client) uri,
+  required FutureOr<Uri> Function(ServerClient client) uri,
   String? audioLanguage,
   String? subtitleLanguage,
   Duration? start,
@@ -60,6 +70,8 @@ Future<PlayRequest?> streamRequest(
       subtitleLanguage: subtitleLanguage,
       start: start,
     );
+  } on ServerException catch (e) {
+    throw PlaybackFailed(network: e is ServerUnreachable || e is ServerTimeout);
   } on Exception {
     throw const NameNotResolved();
   }
@@ -68,15 +80,28 @@ Future<PlayRequest?> streamRequest(
 Future<PlayRequest?> _streamRequest(
   WidgetRef ref, {
   required String title,
-  required Uri Function(ServerClient client) uri,
+  required FutureOr<Uri> Function(ServerClient client) uri,
   String? audioLanguage,
   String? subtitleLanguage,
   Duration? start,
 }) async {
   final account = ref.read(activeAccountProvider);
-  final client = ref.read(serverClientProvider);
-  if (account == null || client == null) return null;
-  final (url, headers) = await resolveForPlayer(uri(client));
+  // Écouté le temps de la demande : sans écouteur, le client (autoDispose)
+  // fermerait son Dio pendant une requête au serveur (redirection d'un
+  // replay).
+  final keep = ref.listenManual(serverClientProvider, (_, _) {});
+  final client = keep.read();
+  if (account == null || client == null) {
+    keep.close();
+    return null;
+  }
+  final Uri target;
+  try {
+    target = await uri(client);
+  } finally {
+    keep.close();
+  }
+  final (url, headers) = await resolveForPlayer(target);
   return PlayRequest(
     title: title,
     url: url,

@@ -24,7 +24,34 @@ final class FakePlayer implements Player {
   PlayerStream get stream => _streams;
 
   @override
-  PlayerState get state => PlayerState(volume: volume);
+  PlayerState get state => PlayerState(
+    volume: volume,
+    position: position,
+    duration: duration,
+    playing: playing,
+  );
+
+  /// État lu par l'écran : position, durée du fichier (zéro : inconnue) et
+  /// lecture en cours. Les flux ne suivent pas tout seuls : [announcePlaying] et
+  /// [seek] les mettent à jour.
+  var position = Duration.zero;
+  var duration = Duration.zero;
+  var playing = false;
+
+  /// Positions demandées par `seek`, dans l'ordre.
+  final seeks = <Duration>[];
+
+  @override
+  Future<void> seek(Duration duration) async {
+    seeks.add(duration);
+    position = duration;
+  }
+
+  /// Lecture ([on]) ou pause, annoncée comme par libmpv.
+  void announcePlaying(bool on) {
+    playing = on;
+    _streams.playings.add(on);
+  }
 
   /// Volume du lecteur, gardé d'un flux à l'autre comme dans libmpv.
   var volume = 100.0;
@@ -51,7 +78,11 @@ final class FakePlayer implements Player {
       () => scheduleMicrotask(
         () => refuse
             ? _streams.errors.add('stream: HTTP error 403 Forbidden')
-            : _streams.durations.add(const Duration(seconds: 2)),
+            : _streams.durations.add(
+                duration > Duration.zero
+                    ? duration
+                    : const Duration(seconds: 2),
+              ),
       ),
     );
   }
@@ -82,6 +113,7 @@ final class FakePlayerStream implements PlayerStream {
   final completions = StreamController<bool>.broadcast();
   final errors = StreamController<String>.broadcast();
   final volumes = StreamController<double>.broadcast();
+  final playings = StreamController<bool>.broadcast();
 
   @override
   Stream<Duration> get duration => durations.stream;
@@ -91,6 +123,8 @@ final class FakePlayerStream implements PlayerStream {
   Stream<String> get error => errors.stream;
   @override
   Stream<double> get volume => volumes.stream;
+  @override
+  Stream<bool> get playing => playings.stream;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => const Stream<Never>.empty();

@@ -32,6 +32,12 @@ void main() {
     );
   });
 
+  test('formatDayClock, en heure locale, jour et mois abrégés', () {
+    expect(formatDayClock(DateTime(2026, 12, 3, 20)), 'jeu. 3 déc. 20:00');
+    expect(formatDayClock(DateTime(2026, 6, 7, 9, 5)), 'dim. 7 juin 09:05');
+    expect(formatDayClock(DateTime(2026, 3, 2, 23, 59)), 'lun. 2 mars 23:59');
+  });
+
   test('formatSize', () {
     expect(formatSize(0), '0 o');
     expect(formatSize(999), '999 o');

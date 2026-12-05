@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../downloads/downloads.dart';
+import '../library/library.dart';
 import 'playback.dart';
 
 /// Ce qu'une lecture en flux doit aux téléchargements (D-036) : ils sont mis
@@ -34,6 +37,34 @@ final class StreamHolds {
       return opening;
     },
     streaming: (open) => _holds.streaming = open,
+    downloading: () => _downloads.downloading,
+    pauseDownloads: () => _holds.pauseAll(DownloadHold.playback),
+  );
+
+  /// Comme [open], pour un contenu du lecteur des films ([openContent]) :
+  /// son fichier téléchargé ([local]) s'il est là, sinon son flux
+  /// ([stream]). [mine] dit si l'ouverture est encore la nôtre quand elle
+  /// passe en flux (`true`) ou en sort (`false`).
+  Future<PlaySource?> openItem(
+    Playback playback,
+    PlayItem item, {
+    required PlayRequest Function(File) local,
+    required Future<PlayRequest?> Function() stream,
+    required void Function(int ticket) opened,
+    required bool Function(bool open) mine,
+  }) => openContent(
+    file: _downloads.fileOf(item),
+    local: local,
+    stream: stream,
+    open: (request) {
+      final opening = playback.open(request);
+      opened(playback.ticket);
+      return opening;
+    },
+    dropFile: () => _downloads.remove(item.key),
+    streaming: (open) {
+      if (mine(open)) _holds.streaming = open;
+    },
     downloading: () => _downloads.downloading,
     pauseDownloads: () => _holds.pauseAll(DownloadHold.playback),
   );

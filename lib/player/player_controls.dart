@@ -42,6 +42,8 @@ class PlayerControls extends StatefulWidget {
     required this.onToggleFullscreen,
     required this.onExit,
     this.volume = true,
+    this.length,
+    this.onSeek,
   });
 
   final Player player;
@@ -62,6 +64,12 @@ class PlayerControls extends StatefulWidget {
   /// Bouton et curseur du volume. Pas sur TV : la télécommande règle celui
   /// de la TV, et le curseur retenait ← →.
   final bool volume;
+
+  /// Durée affichée par la barre (`PlayerProgressBar.length`).
+  final Duration? length;
+
+  /// Un saut demandé (± 10 s, barre) : la position va changer exprès.
+  final VoidCallback? onSeek;
 
   @override
   State<PlayerControls> createState() => _PlayerControlsState();
@@ -131,6 +139,7 @@ class _PlayerControlsState extends State<PlayerControls> {
       target = state.duration;
     }
     _player.seek(target);
+    widget.onSeek?.call();
     _show();
   }
 
@@ -265,7 +274,14 @@ class _PlayerControlsState extends State<PlayerControls> {
     bottom: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        PlayerProgressBar(player: _player, onSeek: _show),
+        PlayerProgressBar(
+          player: _player,
+          length: widget.length,
+          onSeek: () {
+            widget.onSeek?.call();
+            _show();
+          },
+        ),
         PlayerButtons(
           player: _player,
           playFocus: _playFocus,

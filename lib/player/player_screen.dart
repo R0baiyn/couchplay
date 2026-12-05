@@ -19,6 +19,7 @@ import 'player_session.dart';
 import 'player_track_memory.dart';
 import 'mobile_fullscreen.dart';
 import 'player_view.dart';
+import 'replay_edge.dart';
 import 'stream_holds.dart';
 
 export 'player_request.dart' show endedEarly, localRequest;
@@ -52,6 +53,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// Lus dans initState : `ref` n'est plus utilisable dans dispose.
   late final DownloadsNotifier _downloads;
   late final DownloadHoldsNotifier _holds;
+  late final StreamHolds _streams;
   late final PlayerSession _session;
   late final AppLifecycleListener _lifecycle;
   StreamSubscription<bool>? _completed;
@@ -62,6 +64,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// Pistes choisies à la main, gardées pour l'épisode suivant et « Réessayer ».
   late final TrackMemory _tracks = TrackMemory(_playback.player);
   final _nextUp = NextUp();
+  final _edge = ReplayEdge();
 
   /// Position où reprendre après une coupure.
   Duration? _resumeAt;
@@ -82,13 +85,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     super.initState();
     _downloads = ref.read(downloadsProvider.notifier);
     _holds = ref.read(downloadHoldsProvider.notifier);
+    _streams = StreamHolds(_downloads, _holds);
     _downloads.playerOpened();
     _lifecycle = AppLifecycleListener(onHide: _onHide);
     _completed = _playback.player.stream.completed.listen(_onCompleted);
     _session = PlayerSession(
       playback: _playback,
       library: ref.read(libraryProvider.notifier),
-      holds: StreamHolds(_downloads, _holds),
+      holds: _streams,
       item: () => _item,
       // Pas pendant le chargement ni après un échec ; pas si un autre
       // lecteur a déjà pris le flux (sa position n'est pas la nôtre).
@@ -99,24 +103,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _open();
   }
 
-  /// Sur mobile, passer l'app en arrière-plan arrête le flux tout de suite
-  /// (l'animation de sortie ne tourne pas en arrière-plan, donc on n'attend
-  /// pas la fermeture de l'écran), puis quitte le lecteur, menu ouvert ou non.
+  /// Sur mobile, l'app passée en arrière-plan quitte le lecteur.
   void _onHide() {
-    if (!_mobile || !mounted) return;
-    _session.save();
-    // Sans ticket, rien n'a été ouvert ici : le flux en cours n'est pas le nôtre.
-    if (_ticket case final ticket?) unawaited(_session.stopStream(ticket));
-    final route = ModalRoute.of(context);
-    final navigator = Navigator.of(context);
-    if (route != null && route.isActive) {
-      navigator.popUntil((r) => r == route);
-      navigator.pop();
-    }
+    if (_mobile && mounted) _session.leave(context, _ticket);
   }
 
   /// Fin du fichier bien avant la fin du film : le serveur a coupé (autre
-  /// appareil, réseau). On le dit au lieu de laisser une image figée.
+  /// appareil, réseau). On le dit au lieu de laisser une image figée. Fin
+  /// normale d'un replay d'un programme en cours : la suite se rouvre
+  /// ([ReplayEdge]).
   void _onCompleted(bool completed) {
     final state = _playback.player.state;
     final cutShort = endedEarly(state.position, state.duration);
@@ -134,6 +129,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         () => _error =
             'La lecture s\'est interrompue : le serveur a coupé la connexion.',
       );
+    } else if (_item.replay case final slot?
+        when _edge.atEnd(slot, state.position, () {
+          _resumeAt = state.position;
+          _open();
+        })) {
+      setState(() => _opening = true);
     } else if (_item.seriesId case final seriesId? when _nextUp.next == null) {
       _offerNext(seriesId);
     }
@@ -189,8 +190,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // plus à l'écran ni au flux : ils ne sont plus les siens.
     bool current() => mounted && ticket == _ticket;
     try {
-      final source = await openContent(
-        file: _downloads.fileOf(item),
+      final source = await _streams.openItem(
+        _playback,
+        item,
         local: (file) => localRequest(
           item,
           file,
@@ -199,6 +201,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           start: start,
         ),
         stream: () async {
+          if (item.isReplay) _edge.requested();
           final request = await requestFor(
             ref,
             item,
@@ -210,18 +213,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           if (!mounted) throw const PlaybackAbandoned();
           return request;
         },
-        open: (request) {
-          final opening = _playback.open(request);
-          ticket = _ticket = _playback.ticket;
-          return opening;
-        },
-        dropFile: () => _downloads.remove(item.key),
+        opened: (opened) => ticket = _ticket = opened,
         // Avant l'ouverture d'un flux, le ticket n'est pas encore connu.
-        streaming: (open) {
-          if (open ? mounted : current()) _holds.streaming = open;
-        },
-        downloading: () => _downloads.downloading,
-        pauseDownloads: () => _holds.pauseAll(DownloadHold.playback),
+        mine: (open) => open ? mounted : current(),
       );
       if (source == null) {
         if (mounted) _exit();
@@ -261,6 +255,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _lifecycle.dispose();
     _session.dispose();
     _nextUp.dispose();
+    _edge.dispose();
     unawaited(_completed?.cancel());
     _tracks.dispose();
     _session.save();
@@ -305,6 +300,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       onRetry: _open,
       onPlayNext: _playNext,
       onCancelNext: _cancelNext,
+      length: _item.replay?.length,
+      onSeek: _session.seeked,
     );
     return _mobile ? MobileFullscreen(phone: phone, child: view) : view;
   }

@@ -32,6 +32,8 @@ class PlayerView extends StatelessWidget {
     required this.onRetry,
     required this.onPlayNext,
     required this.onCancelNext,
+    this.length,
+    this.onSeek,
   });
 
   final Playback playback;
@@ -58,6 +60,12 @@ class PlayerView extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback onPlayNext;
   final VoidCallback onCancelNext;
+
+  /// Durée affichée par la barre (`PlayerProgressBar.length`).
+  final Duration? length;
+
+  /// Un saut demandé (`PlayerControls.onSeek`).
+  final VoidCallback? onSeek;
 
   @override
   Widget build(BuildContext context) {
@@ -97,11 +105,21 @@ class PlayerView extends StatelessWidget {
               onToggleFullscreen: onToggleFullscreen,
               onExit: onExit,
               volume: volume,
+              length: length,
+              onSeek: onSeek,
             ),
-            if (opening)
-              const IgnorePointer(
-                child: Center(child: CircularProgressIndicator()),
-              ),
+            // Aussi pendant un saut lointain : l'image peut mettre ~10 s à
+            // revenir (`Docs/REPLAY.md` point 5).
+            StreamBuilder<bool>(
+              stream: playback.player.stream.buffering,
+              initialData: playback.player.state.buffering,
+              builder: (context, buffering) =>
+                  opening || (buffering.data ?? false)
+                  ? const IgnorePointer(
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             if (next != null)
               Align(
                 alignment: Alignment.bottomRight,

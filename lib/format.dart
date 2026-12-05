@@ -33,6 +33,29 @@ String formatClock(DateTime time) {
   return '${twoDigits(local.hour)}:${twoDigits(local.minute)}';
 }
 
+/// Jour et heure locaux : `jeu. 3 déc. 20:00`.
+String formatDayClock(DateTime time) {
+  final local = time.toLocal();
+  return '${_days[local.weekday - 1]} ${local.day} '
+      '${_months[local.month - 1]} ${formatClock(local)}';
+}
+
+const _days = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
+const _months = [
+  'janv.',
+  'févr.',
+  'mars',
+  'avr.',
+  'mai',
+  'juin',
+  'juil.',
+  'août',
+  'sept.',
+  'oct.',
+  'nov.',
+  'déc.',
+];
+
 /// Taille d'un fichier : `350 Mo`, `1,4 Go` (unités de 1000, à la française).
 String formatSize(int bytes) {
   String unit(double value, String name) =>

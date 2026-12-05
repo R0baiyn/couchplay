@@ -256,6 +256,23 @@ void main() {
       },
     );
 
+    test('titre : chaîne, programme, jour et heure locale du début', () {
+      final local = PlayItem.replay(
+        id: '9001',
+        name: 'Chaîne A',
+        replay: ReplaySlot(
+          programme: 'Le journal',
+          start: DateTime(2026, 12, 3, 20).toUtc(),
+          length: const Duration(minutes: 45),
+          serverOffset: Duration.zero,
+          until: start.add(const Duration(days: 10)),
+        ),
+      );
+      expect(local.title, 'Chaîne A · Le journal · jeu. 3 déc. 20:00');
+      // Les affiches gardent le programme seul.
+      expect(local.shortTitle, 'Le journal');
+    });
+
     test('200 replays générés : relus à l\'identique', () {
       final gen = Gen(44);
       for (var i = 0; i < 200; i++) {

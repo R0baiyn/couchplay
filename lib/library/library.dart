@@ -1,5 +1,6 @@
 import 'dart:math' show max;
 
+import '../format.dart';
 import '../server/json_read.dart';
 import '../server/models.dart';
 
@@ -82,9 +83,13 @@ final class PlayItem {
     poster: poster,
   );
 
-  /// Titre affiché dans le lecteur : avec celui de l'épisode, s'il en a un.
-  String get title =>
-      episodeTitle == null ? shortTitle : '$shortTitle · $episodeTitle';
+  /// Titre affiché dans le lecteur : avec celui de l'épisode, s'il en a un ;
+  /// pour un replay, la chaîne, le programme, le jour et l'heure du début.
+  String get title => switch (replay) {
+    final replay? =>
+      '$name · ${replay.programme} · ${formatDayClock(replay.start)}',
+    null => episodeTitle == null ? shortTitle : '$shortTitle · $episodeTitle',
+  };
 
   /// Lit les champs d'une entrée de `library.json` ou `downloads.json` de
   /// clé [key] ; `null` si l'entrée est illisible.
