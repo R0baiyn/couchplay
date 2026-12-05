@@ -363,6 +363,15 @@ final class Playback {
         ),
       );
     }
+    if (Platform.environment.containsKey('COUCHPLAY_TEST_HIDDEN')) {
+      // Parcours de test (integration_test) seulement, comme la fenêtre hors
+      // de l'écran (windows/runner/main.cpp) : aucun son.
+      unawaited(
+        native.waitForPlayerInitialization.then(
+          (_) => native.setProperty('ao', 'null', waitForInitialization: false),
+        ),
+      );
+    }
     // Lu à chaque changement : compté seulement pendant une lecture démarrée.
     unawaited(
       native
