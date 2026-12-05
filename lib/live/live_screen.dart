@@ -12,6 +12,7 @@ import 'channel_list_view.dart';
 import 'guide_screen.dart';
 import 'live_player_screen.dart';
 import 'live_providers.dart';
+import 'replay_screen.dart';
 
 /// Onglet TV : catégories de chaînes visibles, puis les chaînes de celle
 /// choisie. Catégories en panneau latéral sur grand écran et sur télévision,
@@ -38,11 +39,13 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   void _select(String id) => setState(() => _selectedId = id);
 
   /// Chaîne choisie (toucher, clic ou OK) : le lecteur, zapping dans la
-  /// liste affichée.
+  /// liste affichée ; dans « Replay », la page de ses programmes passés.
   Future<void> _open(Channel channel, List<Channel> channels) async {
     // Remis à zéro : la même chaîne au retour suivant reprend aussi le focus.
     setState(() => _watched = null);
-    final last = await openLivePlayer(context, channel, channels);
+    final last = _selectedId == replayCategory.id
+        ? await openReplay(context, channel)
+        : await openLivePlayer(context, channel, channels);
     if (last != null && mounted) setState(() => _watched = last.id);
   }
 
@@ -95,9 +98,11 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     final visible =
         ref.watch(liveTabCategoriesProvider).value ?? const <Category>[];
     // Après un changement de compte ou de filtre, l'ancienne sélection peut
-    // avoir disparu : la première catégorie visible la remplace.
+    // avoir disparu : la première catégorie visible la remplace. Jamais
+    // « Replay » : à l'arrivée, une chaîne touchée ouvre le direct.
     final selected =
         visible.where((c) => c.id == _selectedId).firstOrNull ??
+        visible.where((c) => c.id != replayCategory.id).firstOrNull ??
         visible.firstOrNull;
     // Gardée : la première favorite ou la première chaîne regardée ajoute
     // une entrée en tête, sans changer la liste affichée.

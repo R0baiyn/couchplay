@@ -154,6 +154,15 @@ class _ChannelListState extends ConsumerState<ChannelList> {
   }
 }
 
+/// ⟲ d'une chaîne à archive : une marque, pas un bouton (D-098).
+class ReplayMark extends StatelessWidget {
+  const ReplayMark({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      const Icon(Icons.replay, size: 18, semanticLabel: 'Replay');
+}
+
 /// Numéro, logo (ou icône de repli) et nom d'une chaîne, puis ce qu'elle
 /// passe si le guide le dit, et son cœur. OK maintenu, appui long ou touche
 /// Menu : [onRemove] (dans les récentes), sinon favorite ajoutée ou retirée.
@@ -246,10 +255,18 @@ class _ChannelTileState extends ConsumerState<ChannelTile> {
           ],
         ),
         title: FocusRing(
-          child: Text(
-            channel.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          child: Row(
+            spacing: 6,
+            children: [
+              Flexible(
+                child: Text(
+                  channel.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (channel.archiveDays > 0) const ReplayMark(),
+            ],
           ),
         ),
         // Chaîne sans programme : pas de sous-titre du tout, pas de texte vide.

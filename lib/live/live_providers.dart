@@ -127,8 +127,9 @@ final visibleLiveCategoriesProvider =
     });
 
 /// Chaînes d'une catégorie, triées par `num` ; vide pour une catégorie
-/// inconnue. [favoritesCategory] et [recentCategory] : les chaînes favorites
-/// ou récentes (liste, grille et zapping restent dedans).
+/// inconnue. [favoritesCategory], [recentCategory] et [replayCategory] : les
+/// chaînes favorites, récentes ou à archive (liste, grille et zapping restent
+/// dedans).
 final liveChannelsProvider = Provider.autoDispose
     .family<AsyncValue<List<Channel>>, String>((ref, categoryId) {
       if (categoryId == favoritesCategory.id) {
@@ -137,6 +138,9 @@ final liveChannelsProvider = Provider.autoDispose
       if (categoryId == recentCategory.id) {
         return ref.watch(recentChannelsProvider);
       }
+      if (categoryId == replayCategory.id) {
+        return ref.watch(replayChannelsProvider);
+      }
       return ref
           .watch(liveCatalogProvider)
           .whenData(
@@ -144,11 +148,24 @@ final liveChannelsProvider = Provider.autoDispose
           );
     });
 
-/// Entrées « Favorites » puis « Récentes » en tête du choix de catégorie de
-/// l'onglet TV. Leurs id ne sont pas des nombres : aucune catégorie du serveur
-/// ne les prend.
+/// Entrées « Favorites », « Récentes » puis « Replay » en tête du choix de
+/// catégorie de l'onglet TV. Leurs id ne sont pas des nombres : aucune
+/// catégorie du serveur ne les prend.
 const favoritesCategory = Category(id: 'favorites', name: 'Favorites');
 const recentCategory = Category(id: 'recent', name: 'Récentes');
+const replayCategory = Category(id: 'replay', name: 'Replay');
+
+/// Chaînes à archive des catégories visibles, triées par `num` (D-098).
+final replayChannelsProvider = Provider.autoDispose<AsyncValue<List<Channel>>>(
+  (ref) => ref
+      .watch(visibleChannelsProvider)
+      .whenData(
+        (channels) => sortedByNumber([
+          for (final channel in channels)
+            if (channel.archiveDays > 0) channel,
+        ]),
+      ),
+);
 
 /// Chaînes favorites du compte, triées par `num` (sans numéro à la fin, dans
 /// l'ordre d'ajout) ; voir [_resolved]. Sans valeur pendant un rechargement
@@ -189,8 +206,8 @@ List<Channel> _resolved(LiveCatalog catalog, List<SavedChannel> saved) => [
         ),
 ];
 
-/// Catégories de l'onglet TV : « Favorites » puis « Récentes » s'il y en a,
-/// puis les visibles.
+/// Catégories de l'onglet TV : « Favorites », « Récentes » puis « Replay »
+/// s'il y en a, puis les visibles.
 final liveTabCategoriesProvider =
     Provider.autoDispose<AsyncValue<List<Category>>>((ref) {
       final hasFavorites = ref.watch(
@@ -199,12 +216,15 @@ final liveTabCategoriesProvider =
       final hasRecent = ref.watch(
         libraryProvider.select((l) => l.recentChannels.isNotEmpty),
       );
+      final hasReplay =
+          ref.watch(replayChannelsProvider).value?.isNotEmpty ?? false;
       return ref
           .watch(visibleLiveCategoriesProvider)
           .whenData(
             (visible) => [
               if (hasFavorites) favoritesCategory,
               if (hasRecent) recentCategory,
+              if (hasReplay) replayCategory,
               ...visible,
             ],
           );

@@ -231,7 +231,8 @@ void main() {
       expect(byKey('live.categoryTile.104'), findsOneWidget);
 
       await press(LogicalKeyboardKey.arrowRight);
-      expect(where(), 'live.categoryTile.104');
+      // 1re entrée du panneau : « Replay » (S089), la 104 reste affichée.
+      expect(where(), 'live.categoryTile.replay');
       await press(LogicalKeyboardKey.arrowRight);
       expect(where(), startsWith('live.channel.'));
       await press(LogicalKeyboardKey.arrowDown);
@@ -793,6 +794,86 @@ void main() {
       expect(inChannel('9001', byKey('live.onAir.current')), findsOneWidget);
       expect(inChannel('9001', byKey('live.onAir.next')), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Replay', () {
+    /// Entrées du panneau des catégories, de haut en bas.
+    List<String> categories(WidgetTester tester) => [
+      for (final tile in tester.widgetList<ListTile>(find.byType(ListTile)))
+        if (tile.key case ValueKey<String>(:final value)
+            when value.startsWith('live.categoryTile.'))
+          value.substring('live.categoryTile.'.length),
+    ];
+
+    testWidgets('entrée « Replay » juste après « Récentes », jamais celle '
+        'ouverte à l\'arrivée', (tester) async {
+      await pump(tester);
+      // 9001 et 9002 (catégorie 104) ont une archive.
+      expect(categories(tester).take(2), ['replay', '104']);
+      // L'arrivée reste sur la 1re vraie catégorie : le direct.
+      expect(byKey('live.channel.9003'), findsOneWidget);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(LiveScreen)),
+      );
+      unawaited(
+        container
+            .read(libraryProvider.notifier)
+            .addRecentChannel(id: '9006', name: 'Récente'),
+      );
+      await settle(tester);
+      expect(categories(tester).take(3), ['recent', 'replay', '104']);
+    });
+
+    testWidgets('sans chaîne à archive dans les catégories visibles : pas '
+        'd\'entrée « Replay »', (tester) async {
+      await pump(
+        tester,
+        // 9001 et 9002 (104), 9011 (12) : les seules à archive.
+        settings:
+            '{"tags":["FR"],"overrides":{"live:104":false,"live:12":false}}',
+      );
+      expect(byKey('live.categoryTile.1'), findsOneWidget);
+      expect(byKey('live.categoryTile.104'), findsNothing);
+      expect(byKey('live.categoryTile.replay'), findsNothing);
+    });
+
+    testWidgets('« Replay » : les chaînes à archive par numéro, avec ⟲', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(inChannel('9001', find.byIcon(Icons.replay)), findsOneWidget);
+      expect(inChannel('9003', find.byIcon(Icons.replay)), findsNothing);
+
+      await tap(tester, 'live.categoryTile.replay');
+      expect(byKey('live.channel.9001'), findsOneWidget);
+      expect(byKey('live.channel.9002'), findsOneWidget);
+      expect(byKey('live.channel.9003'), findsNothing);
+      expect(
+        tester.getTopLeft(byKey('live.channel.9001')).dy,
+        lessThan(tester.getTopLeft(byKey('live.channel.9002')).dy),
+      );
+    });
+
+    testWidgets('dans « Replay », toucher une chaîne ouvre sa page, pas le '
+        'direct ; ailleurs, le direct', (tester) async {
+      await pump(tester);
+      await tap(tester, 'live.categoryTile.replay');
+      await tap(tester, 'live.channel.9002');
+      expect(byKey('live.replay'), findsOneWidget);
+      expect(byKey('live.player'), findsNothing);
+      expect(opened(), isEmpty);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(byKey('live.replay'), findsNothing);
+      expect(focused(), '9002');
+
+      await tap(tester, 'live.categoryTile.104');
+      await tap(tester, 'live.channel.9002');
+      expect(byKey('live.player'), findsOneWidget);
+      expect(opened(), ['9002']);
     });
   });
 }
