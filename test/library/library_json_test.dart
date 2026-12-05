@@ -176,7 +176,7 @@ void main() {
         final library = Library.fromJson(mutated);
         _encode(library);
         library.continueWatching;
-        library.history;
+        library.history(DateTime.now());
       }
     });
 

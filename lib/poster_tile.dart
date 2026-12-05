@@ -1,11 +1,10 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'focus_ring.dart';
 import 'poster_image.dart';
-import 'television.dart';
+import 'remote_keys.dart';
+
+export 'remote_keys.dart';
 
 /// Une affiche et son titre ; l'anneau autour de l'affiche quand elle a le
 /// focus (clavier, télécommande).
@@ -20,11 +19,21 @@ class PosterTile extends StatelessWidget {
     this.favorite = false,
     this.watched = false,
     this.downloaded = false,
+    this.details = const [],
+    this.logo = false,
   });
 
   final String title;
   final String? imageUrl;
   final VoidCallback onTap;
+
+  /// Lignes sous le titre, une chacune. [heightFor] ne les compte pas : pas
+  /// dans une rangée paresseuse.
+  final List<String> details;
+
+  /// [imageUrl] est le logo d'une chaîne : montré entier, une télé s'il
+  /// manque, comme dans la liste des chaînes.
+  final bool logo;
 
   /// Part regardée, en barre au bas de l'affiche.
   final double? progress;
@@ -78,6 +87,15 @@ class PosterTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final progress = this.progress;
+    final image = logo
+        ? ColoredBox(
+            color: theme.colorScheme.surfaceContainerHighest,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: PosterImage.logo(url: imageUrl),
+            ),
+          )
+        : PosterImage(url: imageUrl, deferred: true);
     return RemoteKeys(
       onTap: onTap,
       onMenu: onMenu,
@@ -99,11 +117,11 @@ class PosterTile extends StatelessWidget {
                     borderRadius: BorderRadius.circular(5),
                     child:
                         progress == null && !favorite && !watched && !downloaded
-                        ? PosterImage(url: imageUrl, deferred: true)
+                        ? image
                         : Stack(
                             fit: StackFit.expand,
                             children: [
-                              PosterImage(url: imageUrl, deferred: true),
+                              image,
                               if (progress != null)
                                 Align(
                                   alignment: Alignment.bottomCenter,
@@ -155,11 +173,25 @@ class PosterTile extends StatelessWidget {
                 _titleMargin,
                 _titleMargin,
               ),
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  for (final line in details)
+                    Text(
+                      line,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
               ),
             ),
           ],
@@ -167,110 +199,6 @@ class PosterTile extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Télécommande : OK maintenu ouvre le menu de la tuile (les répétitions de
-/// la touche ne sont plus des clics), OK appuyé ouvre la fiche au relâchement,
-/// la touche Menu ouvre le menu. Sans menu, OK reste un appui court et ses
-/// répétitions sont ignorées. Sert aussi aux rangées de chaînes.
-///
-/// Un clavier d'ordinateur (émulateur) peut répéter une touche tenue en
-/// paires relâchement et appui : un appui qui suit aussitôt un maintien
-/// n'ouvre pas la fiche.
-class RemoteKeys extends StatefulWidget {
-  const RemoteKeys({
-    super.key,
-    required this.onTap,
-    required this.onMenu,
-    required this.child,
-  });
-
-  final VoidCallback onTap;
-  final VoidCallback? onMenu;
-  final Widget child;
-
-  @override
-  State<RemoteKeys> createState() => _RemoteKeysState();
-}
-
-class _RemoteKeysState extends State<RemoteKeys> {
-  /// OK enfoncé, ni relâché ni maintenu : la fiche s'ouvre au relâchement.
-  var _pressed = false;
-
-  /// Cet appui fait partie d'un maintien : son relâchement n'ouvre rien.
-  var _held = false;
-
-  /// Court après le relâchement d'un maintien : un appui qui arrive pendant
-  /// en fait encore partie (sa répétition rouvre quand même le menu).
-  Timer? _release;
-
-  @override
-  void dispose() {
-    _release?.cancel();
-    super.dispose();
-  }
-
-  /// Focus parti (le menu a ouvert un dialogue) : la fin du maintien ira
-  /// ailleurs, le prochain appui ici est un nouveau.
-  void _onFocusChange(bool focused) {
-    if (focused) return;
-    _release?.cancel();
-    _pressed = _held = false;
-  }
-
-  static bool _isOk(LogicalKeyboardKey key) =>
-      key == LogicalKeyboardKey.select ||
-      key == LogicalKeyboardKey.enter ||
-      key == LogicalKeyboardKey.numpadEnter;
-
-  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
-    final onMenu = widget.onMenu;
-    final key = event.logicalKey;
-    if (onMenu != null &&
-        key == LogicalKeyboardKey.contextMenu &&
-        event is KeyDownEvent) {
-      onMenu();
-      return KeyEventResult.handled;
-    }
-    if (!_isOk(key)) return KeyEventResult.ignored;
-    if (onMenu == null) {
-      // Un appui court reste celui d'InkWell ; ses répétitions sont avalées.
-      return event is KeyRepeatEvent
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored;
-    }
-    switch (event) {
-      case KeyDownEvent():
-        _pressed = true;
-        _held = _release?.isActive ?? false;
-      case KeyRepeatEvent():
-        // Maintenu : le menu s'ouvre sans attendre le relâchement. Son
-        // dialogue avale la fin du maintien (voir `confirm`).
-        if (_pressed) {
-          _pressed = false;
-          _held = true;
-          onMenu();
-        }
-      case KeyUpEvent():
-        final tap = _pressed && !_held;
-        _pressed = false;
-        if (_held) {
-          _release?.cancel();
-          _release = Timer(heldKeyGap, () {});
-        }
-        if (tap) widget.onTap();
-    }
-    return KeyEventResult.handled;
-  }
-
-  @override
-  Widget build(BuildContext context) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    onKeyEvent: _onKey,
-    onFocusChange: _onFocusChange,
-    child: widget.child,
-  );
 }
 
 /// Pastille ronde et sombre : lisible sur n'importe quelle affiche.

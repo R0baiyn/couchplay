@@ -59,6 +59,17 @@ final class PlayItem {
   bool get isEpisode => seriesId != null;
   bool get isReplay => replay != null;
 
+  /// Replay sorti de l'archive à [now] : le serveur ne le sert plus. Jamais
+  /// un film ni un épisode.
+  bool isExpired(DateTime now) => replay?.until.isBefore(now) ?? false;
+
+  /// Ce qui précise [shortTitle] : le titre de l'épisode, ou la chaîne, le
+  /// jour et l'heure d'un replay.
+  String? get detail => switch (replay) {
+    final replay? => '$name · ${formatDayClock(replay.start)}',
+    null => episodeTitle,
+  };
+
   /// Clé dans `library.json` : `movie:<id>`, `episode:<id>` ou
   /// `replay:<chaîne>:<début en s>`.
   String get key => switch (replay) {
@@ -443,8 +454,7 @@ final class Library {
       progress: {
         for (final MapEntry(:key, :value) in asMap(map['progress']).entries)
           if (Progress.fromJson(key, value) case final entry?
-              when now == null ||
-                  !(entry.item.replay?.until.isBefore(now) ?? false))
+              when now == null || !entry.item.isExpired(now))
             key: entry,
       },
       channelFavorites: _channels(channels['favorites']),
@@ -548,19 +558,29 @@ final class Library {
   );
 
   /// Historique : tout ce qui a été lu, retirés de « Continuer à regarder »
-  /// et vus compris, du plus récent au plus ancien. Sans les replays : leur
-  /// place dans l'écran Historique vient avec S091 (D-102).
-  List<Progress> get history => [
-    for (final entry in progress.values)
-      if (!entry.item.isReplay) entry,
-  ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  /// et vus compris, du plus récent au plus ancien. Sans les replays sortis
+  /// de l'archive à [now].
+  List<Progress> history(DateTime now) =>
+      _newestFirst(progress.values.where((e) => !e.item.isExpired(now)));
+
+  /// Rangée « Replays » : les replays commencés (30 s ou plus), ni vus ni
+  /// retirés, encore dans l'archive à [now], du plus récent au plus ancien.
+  List<Progress> startedReplays(DateTime now) => _newestFirst(
+    progress.values.where(
+      (e) =>
+          e.item.isReplay &&
+          !e.item.isExpired(now) &&
+          !e.hidden &&
+          !e.watched &&
+          e.position >= Progress.minResume,
+    ),
+  );
 
   /// « Vus » : ce qui porte la marque « vu » (fini, ou coché à la main), un
-  /// film ou un épisode par entrée, du plus récent au plus ancien.
-  List<Progress> get seen => [
-    for (final entry in history)
-      if (entry.watched) entry,
-  ];
+  /// film ou un épisode par entrée, du plus récent au plus ancien. Jamais un
+  /// replay (D-098).
+  List<Progress> get seen =>
+      _newestFirst(progress.values.where((e) => e.watched && !e.item.isReplay));
 
   /// « Continuer à regarder », du plus récent au plus ancien : les films
   /// commencés (30 s ou plus) et pas finis, et une entrée par série, son
@@ -579,15 +599,19 @@ final class Library {
       }
       latest[key] = entry;
     }
-    return [
-      for (final entry in latest.values)
-        if (!entry.hidden &&
+    return _newestFirst(
+      latest.values.where(
+        (entry) =>
+            !entry.hidden &&
             (entry.item.isEpisode ||
-                (!entry.finished && entry.position >= Progress.minResume)))
-          entry,
-    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+                (!entry.finished && entry.position >= Progress.minResume)),
+      ),
+    );
   }
 }
+
+List<Progress> _newestFirst(Iterable<Progress> entries) =>
+    entries.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
 final _favoriteKey = RegExp(r'^(movie|series):.+$');
 

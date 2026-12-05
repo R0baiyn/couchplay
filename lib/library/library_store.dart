@@ -104,6 +104,12 @@ final class LibraryStore {
   }
 }
 
+/// Horloge des écrans de la bibliothèque : un replay sorti de l'archive n'y
+/// est plus. Remplacée par les tests.
+final libraryClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
+
 /// Bibliothèque du compte actif, rechargée au changement de compte.
 final libraryProvider = NotifierProvider<LibraryNotifier, Library>(
   LibraryNotifier.new,

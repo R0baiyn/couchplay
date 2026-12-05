@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'poster_grid.dart';
 import '../downloads/downloads.dart';
+import '../format.dart';
+import '../library/library.dart';
 
 const tileWidth = 130.0;
 
@@ -40,6 +42,30 @@ Widget posterTile({
     ),
   ),
 );
+
+/// Tuile d'un replay : logo de la chaîne, programme, chaîne, jour et heure,
+/// barre de visionnage. Pas de pastille : un replay ne se télécharge pas.
+Widget replayTile(
+  Progress entry, {
+  required VoidCallback onTap,
+  required VoidCallback onMenu,
+}) {
+  final item = entry.item;
+  return SizedBox(
+    key: ValueKey(item.key),
+    width: tileWidth,
+    child: PosterTile(
+      key: ValueKey('library.replayTile.${item.key}'),
+      title: item.shortTitle,
+      details: [item.name, formatDayClock(item.replay!.start)],
+      imageUrl: item.poster,
+      logo: true,
+      progress: entry.fraction,
+      onTap: onTap,
+      onMenu: onMenu,
+    ),
+  );
+}
 
 /// Défilement de côté au doigt et à la souris (glisser), en plus de Shift +
 /// molette et des flèches.

@@ -2,15 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'catalog_screen.dart';
+import 'player_launch.dart';
 import 'versions.dart';
 import '../confirm.dart';
 import '../focus_ring.dart';
 import '../format.dart';
 import '../library/library.dart';
 import '../library/library_store.dart';
+import '../poster_image.dart';
 
-/// « Historique » : une ligne par film ou par épisode lu, du plus récent au
-/// plus ancien, retirés de « Continuer à regarder » et vus compris.
+/// « Historique » : une ligne par film, épisode ou replay lu, du plus récent
+/// au plus ancien, retirés de « Continuer à regarder » et vus compris.
 class HistoryScreen extends ConsumerWidget {
   const HistoryScreen({super.key});
 
@@ -19,7 +21,8 @@ class HistoryScreen extends ConsumerWidget {
     // La progression seule (même map tant qu'elle ne change pas) : un favori
     // ajouté ne refait ni l'écran ni le tri.
     final progress = ref.watch(libraryProvider.select((l) => l.progress));
-    final entries = Library(progress: progress).history;
+    final entries = Library(progress: progress)
+        .history(ref.watch(libraryClockProvider)());
     // Des chaînes récentes seules s'effacent aussi.
     final recentChannels = ref.watch(
       libraryProvider.select((l) => l.recentChannels.isNotEmpty),
@@ -83,6 +86,13 @@ class _HistoryRow extends ConsumerWidget {
       children: [
         Expanded(
           child: ListTile(
+            leading: item.isReplay
+                ? SizedBox(
+                    width: 56,
+                    height: 40,
+                    child: PosterImage.logo(url: item.poster),
+                  )
+                : null,
             title: FocusRing(
               child: Text(
                 item.shortTitle,
@@ -90,16 +100,24 @@ class _HistoryRow extends ConsumerWidget {
               ),
             ),
             subtitle: Text(
-              '${item.episodeTitle == null ? '' : '${item.episodeTitle} · '}'
+              '${item.detail == null ? '' : '${item.detail} · '}'
               '${formatDate(entry.updatedAt)} · $state',
             ),
-            // La fiche : celle du film, ou celle de la série pour un épisode. Elle
-            // recharge le reste depuis le serveur.
-            onTap: () => openDetails(
-              context,
-              CatalogEntry([item.catalogItem]),
-              episode: item.isEpisode ? item : null,
-            ),
+            // Un replay n'a pas de fiche : il reprend, ou repart du début
+            // s'il est fini. Sinon la fiche : celle du film, ou celle de la
+            // série pour un épisode, qui recharge le reste depuis le serveur.
+            onTap: () => item.isReplay
+                ? openPlayer(
+                    context,
+                    ref,
+                    item,
+                    resume: entry.resumeAt ?? Duration.zero,
+                  )
+                : openDetails(
+                    context,
+                    CatalogEntry([item.catalogItem]),
+                    episode: item.isEpisode ? item : null,
+                  ),
           ),
         ),
         IconButton(
