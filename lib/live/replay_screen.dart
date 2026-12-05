@@ -135,7 +135,7 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen> {
                 for (final (i, date) in days.indexed)
                   ChoiceChip(
                     key: ValueKey('live.replay.day.$i'),
-                    label: Text(replayDayLabel(date, now)),
+                    label: FocusRing(child: Text(replayDayLabel(date, now))),
                     selected: i == day,
                     showCheckmark: false,
                     onSelected: (_) => _select(i),

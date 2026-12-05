@@ -8,6 +8,7 @@ import 'package:couchplay/accounts/account_store.dart';
 import 'package:couchplay/accounts/server_session.dart';
 import 'package:couchplay/app.dart';
 import 'package:couchplay/downloads/downloads.dart';
+import 'package:couchplay/focus_ring.dart';
 import 'package:couchplay/library/library.dart';
 import 'package:couchplay/library/library_store.dart';
 import 'package:couchplay/live/channel.dart';
@@ -377,6 +378,25 @@ void main() {
       // Pas de jour avant aujourd'hui : rien ne bouge.
       await press(tester, LogicalKeyboardKey.arrowLeft);
       expect(focused(), 'En direct');
+    });
+
+    testWidgets('↑ vers les jours : la puce qui a le focus a l’anneau '
+        '(D-006)', (tester) async {
+      await pump(tester);
+      expect(focused(), 'En direct');
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      final chip = FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<ChoiceChip>();
+      expect(chip?.key, isA<ValueKey<String>>());
+      final ring = find.descendant(
+        of: find.byKey(chip!.key!),
+        matching: find.byType(FocusRing),
+      );
+      expect(ring, findsOneWidget);
+      expect(
+        tester.renderObject(ring),
+        paints..rrect(color: Colors.white, strokeWidth: focusRing.width),
+      );
     });
 
     testWidgets('OK ouvre le programme ; au retour du lecteur, le focus lui '
