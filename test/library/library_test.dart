@@ -372,7 +372,7 @@ void main() {
         );
 
     test('tout y figure, du plus récent au plus ancien', () {
-      expect(base.history.map((p) => p.item.key), [
+      expect(base.history(_t0).map((p) => p.item.key), [
         'episode:7',
         'episode:8',
         'movie:1',
@@ -390,7 +390,7 @@ void main() {
         _progress(_episode('9', 1, 4), watched: true, minutesLater: 5),
       );
       expect(more.seen.map((p) => p.item.key), ['episode:9', 'movie:2']);
-      expect(base.history, hasLength(4));
+      expect(base.history(_t0), hasLength(4));
     });
 
     test('retirer une ligne efface sa progression, pas les autres', () {
@@ -419,7 +419,7 @@ void main() {
       final next = base
           .withFavorite(Favorite(key: 'movie:1', name: 'Mirage', addedAt: _t0))
           .withoutHistory();
-      expect(next.history, isEmpty);
+      expect(next.history(_t0), isEmpty);
       expect(next.favorites.keys, ['movie:1']);
     });
 
@@ -472,7 +472,7 @@ void main() {
           .withRecentChannel(channel('8'));
       expect(library.favorites, isEmpty);
       expect(library.favoritesByDate, isEmpty);
-      expect(library.history, isEmpty);
+      expect(library.history(_t0), isEmpty);
       expect(library.continueWatching, isEmpty);
     });
 
@@ -618,19 +618,20 @@ void main() {
     });
   });
 
-  test("un replay commencé ou vu n'entre ni dans « Continuer à regarder », "
-      "ni dans « Vus », ni dans l'historique (S091)", () {
-    PlayItem replay(String id) => PlayItem.replay(
-      id: id,
-      name: 'Chaîne $id',
-      replay: ReplaySlot(
-        programme: 'Journal',
-        start: _t0,
-        length: const Duration(minutes: 45),
-        serverOffset: const Duration(hours: 1),
-        until: _t0.add(const Duration(days: 3)),
-      ),
-    );
+  PlayItem replay(String id, {int days = 3}) => PlayItem.replay(
+    id: id,
+    name: 'Chaîne $id',
+    replay: ReplaySlot(
+      programme: 'Journal',
+      start: _t0,
+      length: const Duration(minutes: 45),
+      serverOffset: const Duration(hours: 1),
+      until: _t0.add(Duration(days: days)),
+    ),
+  );
+
+  test("un replay commencé ou vu n'entre ni dans « Continuer à regarder » "
+      "ni dans « Vus » ; il est dans l'historique", () {
     final library = const Library()
         .withProgress(_progress(_movie))
         .withProgress(_progress(replay('9001'), minutesLater: 5))
@@ -644,10 +645,37 @@ void main() {
         );
     expect(library.progress, hasLength(3));
     expect(library.continueWatching.map((p) => p.item.key), ['movie:1']);
-    expect(library.history.map((p) => p.item.key), ['movie:1']);
+    expect(library.history(_t0).map((p) => p.item.key), [
+      replay('9002').key,
+      replay('9001').key,
+      'movie:1',
+    ]);
     expect(library.seen, isEmpty);
     // « Effacer l'historique » les efface aussi (D-098).
     expect(library.withoutHistory().progress, isEmpty);
+  });
+
+  test('replays commencés : pas vus, pas retirés, au moins 30 s, le plus '
+      "récent d'abord ; sortis de l'archive, ni là ni dans l'historique", () {
+    final library = const Library()
+        .withProgress(_progress(_movie))
+        .withProgress(_progress(replay('ancien'), minutesLater: 1))
+        .withProgress(_progress(replay('récent'), minutesLater: 2))
+        .withProgress(_progress(replay('vu'), watched: true))
+        .withProgress(_progress(replay('retiré'), hidden: true))
+        .withProgress(_progress(replay('effleuré'), position: 29))
+        .withProgress(_progress(replay('court', days: 1), minutesLater: 3));
+    List<String> ids(List<Progress> entries) => [
+      for (final entry in entries) entry.item.id,
+    ];
+
+    final before = _t0.add(const Duration(days: 1));
+    expect(ids(library.startedReplays(before)), ['court', 'récent', 'ancien']);
+    final after = before.add(const Duration(seconds: 1));
+    expect(ids(library.startedReplays(after)), ['récent', 'ancien']);
+    expect(ids(library.history(before)), contains('court'));
+    expect(ids(library.history(after)), isNot(contains('court')));
+    expect(ids(library.history(after)), containsAll(['vu', 'retiré', '1']));
   });
 
   test('catalogItem : le film, ou la série d’un épisode', () {

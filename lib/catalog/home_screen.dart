@@ -12,7 +12,8 @@ import '../library/library.dart';
 import 'home_rows.dart';
 import '../library/library_store.dart';
 
-/// Premier onglet : « Continuer à regarder », puis « Ma liste », en rangées.
+/// Premier onglet : « Continuer à regarder », « Replays », « Ma liste » puis
+/// « Vus », en rangées.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key, this.headerActions});
 
@@ -33,10 +34,12 @@ class HomeScreen extends ConsumerWidget {
           (entry: entry, next: next),
     ];
     final favorites = library.favoritesByDate;
+    final now = ref.watch(libraryClockProvider)();
+    final replays = library.startedReplays(now).take(rowLength).toList();
     // Des chaînes récentes (onglet TV) seules : l'historique permet aussi de
     // les effacer.
     final hasHistory =
-        library.progress.isNotEmpty || library.recentChannels.isNotEmpty;
+        library.history(now).isNotEmpty || library.recentChannels.isNotEmpty;
     final seen = library.seen;
     final theme = Theme.of(context);
 
@@ -87,6 +90,26 @@ class HomeScreen extends ConsumerWidget {
                           ),
                           onMenu: () => _confirmHide(context, ref, entry),
                         ),
+              ],
+            ),
+          ],
+          if (replays.isNotEmpty) ...[
+            header('Replays'),
+            // Pas paresseuse : [rowLength] logos au plus.
+            PosterRow(
+              key: const ValueKey('library.replaysRow'),
+              children: [
+                for (final entry in replays)
+                  replayTile(
+                    entry,
+                    onTap: () => openPlayer(
+                      context,
+                      ref,
+                      entry.item,
+                      resume: entry.resumeAt ?? Duration.zero,
+                    ),
+                    onMenu: () => _confirmHide(context, ref, entry),
+                  ),
               ],
             ),
           ],
@@ -193,8 +216,9 @@ class HomeScreen extends ConsumerWidget {
   ) async {
     final hide = await confirm(
       context,
-      title: entry.item.name,
-      content: 'Retirer de « Continuer à regarder » ?',
+      title: entry.item.isReplay ? entry.item.shortTitle : entry.item.name,
+      content:
+          'Retirer de « ${entry.item.isReplay ? 'Replays' : 'Continuer à regarder'} » ?',
       action: 'Retirer',
       focusCancel: true,
     );

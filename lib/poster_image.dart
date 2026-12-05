@@ -22,6 +22,13 @@ class PosterImage extends StatefulWidget {
     this.fit = BoxFit.cover,
   });
 
+  /// Logo d'une chaîne : montré entier, une télé s'il manque, comme dans la
+  /// liste des chaînes.
+  const PosterImage.logo({super.key, required this.url})
+    : icon = Icons.live_tv,
+      deferred = true,
+      fit = BoxFit.contain;
+
   final String? url;
   final IconData icon;
   final bool deferred;

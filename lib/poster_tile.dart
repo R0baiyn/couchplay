@@ -19,11 +19,21 @@ class PosterTile extends StatelessWidget {
     this.favorite = false,
     this.watched = false,
     this.downloaded = false,
+    this.details = const [],
+    this.logo = false,
   });
 
   final String title;
   final String? imageUrl;
   final VoidCallback onTap;
+
+  /// Lignes sous le titre, une chacune. [heightFor] ne les compte pas : pas
+  /// dans une rangée paresseuse.
+  final List<String> details;
+
+  /// [imageUrl] est le logo d'une chaîne : montré entier, une télé s'il
+  /// manque, comme dans la liste des chaînes.
+  final bool logo;
 
   /// Part regardée, en barre au bas de l'affiche.
   final double? progress;
@@ -77,6 +87,15 @@ class PosterTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final progress = this.progress;
+    final image = logo
+        ? ColoredBox(
+            color: theme.colorScheme.surfaceContainerHighest,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: PosterImage.logo(url: imageUrl),
+            ),
+          )
+        : PosterImage(url: imageUrl, deferred: true);
     return RemoteKeys(
       onTap: onTap,
       onMenu: onMenu,
@@ -98,11 +117,11 @@ class PosterTile extends StatelessWidget {
                     borderRadius: BorderRadius.circular(5),
                     child:
                         progress == null && !favorite && !watched && !downloaded
-                        ? PosterImage(url: imageUrl, deferred: true)
+                        ? image
                         : Stack(
                             fit: StackFit.expand,
                             children: [
-                              PosterImage(url: imageUrl, deferred: true),
+                              image,
                               if (progress != null)
                                 Align(
                                   alignment: Alignment.bottomCenter,
@@ -154,11 +173,25 @@ class PosterTile extends StatelessWidget {
                 _titleMargin,
                 _titleMargin,
               ),
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  for (final line in details)
+                    Text(
+                      line,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
               ),
             ),
           ],
