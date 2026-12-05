@@ -138,8 +138,25 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       setState(() => _opening = true);
     } else if (_item.seriesId case final seriesId? when _nextUp.next == null) {
       _offerNext(seriesId);
+    } else if (_item.isReplay && _nextUp.next == null) {
+      // Programme suivant de la chaîne, comme un épisode (D-098) ; sans lui,
+      // le lecteur reste sur la fin.
+      final next = ref.read(nextProgrammeProvider)(_item);
+      if (next != null) _offer((item: next.item, image: null), live: next.live);
     }
   }
+
+  void _offer(
+    ({PlayItem item, String? image}) next, {
+    void Function(BuildContext context)? live,
+  }) => setState(
+    () => _nextUp.offer(
+      next,
+      live: live,
+      onTick: () => setState(() {}),
+      onElapsed: _playNext,
+    ),
+  );
 
   /// Fin d'un épisode : propose le suivant, lancé seul après 10 s. Au
   /// dernier de la série, le lecteur se ferme. Sans fiche de la série (hors
@@ -156,9 +173,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (series != null) _exit();
       return;
     }
-    setState(() {
-      _nextUp.offer(next, onTick: () => setState(() {}), onElapsed: _playNext);
-    });
+    _offer(next);
   }
 
   void _cancelNext() => setState(_nextUp.cancel);
@@ -169,6 +184,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void _playNext() {
     final next = _nextUp.next;
     if (next == null) return;
+    // Programme en cours : le direct remplace cet écran, dont la fermeture
+    // arrête le flux du replay.
+    if (_nextUp.live case final live?) {
+      _cancelNext();
+      live(context);
+      return;
+    }
     setState(() {
       _nextUp.cancel();
       _item = next.item;

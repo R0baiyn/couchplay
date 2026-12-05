@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../poster_image.dart';
 
-/// « Épisode suivant dans 10 s », en bas à droite, par-dessus la fin.
+/// « Épisode suivant dans 10 s » (« Programme suivant » après un replay), en
+/// bas à droite, par-dessus la fin.
 class NextEpisodePanel extends StatelessWidget {
   const NextEpisodePanel({
     super.key,
+    required this.label,
     required this.title,
     required this.image,
     required this.secondsLeft,
@@ -14,6 +16,8 @@ class NextEpisodePanel extends StatelessWidget {
     required this.onCancel,
   });
 
+  /// « Épisode suivant » ou « Programme suivant ».
+  final String label;
   final String title;
   final String? image;
   final int secondsLeft;
@@ -36,10 +40,7 @@ class NextEpisodePanel extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 12,
             children: [
-              Text(
-                'Épisode suivant dans $secondsLeft s',
-                style: text.titleMedium,
-              ),
+              Text('$label dans $secondsLeft s', style: text.titleMedium),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 12,

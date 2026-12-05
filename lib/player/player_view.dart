@@ -128,6 +128,9 @@ class PlayerView extends StatelessWidget {
                 child: CallbackShortcuts(
                   bindings: escape,
                   child: NextEpisodePanel(
+                    label: next.item.isReplay
+                        ? 'Programme suivant'
+                        : 'Épisode suivant',
                     title: next.item.title,
                     image: next.image ?? next.item.poster,
                     secondsLeft: secondsLeft,

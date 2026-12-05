@@ -10,6 +10,8 @@ import 'package:couchplay/downloads/downloads.dart';
 import 'package:couchplay/library/library.dart';
 import 'package:couchplay/library/library_store.dart';
 import 'package:couchplay/player/playback.dart';
+import 'package:couchplay/player/player_next_up.dart';
+import 'package:couchplay/player/player_screen.dart';
 import 'package:couchplay/server/server_client.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/fake_downloads.dart';
 import '../support/fake_playback.dart';
 import '../support/fake_server.dart';
+import '../support/real_font.dart';
 
 /// Replay d'un programme de [length] commencé à [start] (UTC), sur un
 /// serveur à UTC + 1.
@@ -48,6 +51,19 @@ const _pastUrl = 'http://127.0.0.1:9/timeshift/u/p/45/2026-12-04:20-00/9001.ts';
 
 /// Où le serveur redirige chaque replay : un autre hôte, à nom (D-103).
 const _redirect = 'http://localhost:9/t/v2.1.ab12/9001.ts';
+
+/// La météo, juste après le journal : le programme suivant.
+final _following = PlayItem.replay(
+  id: '9001',
+  name: 'Chaîne A',
+  replay: ReplaySlot(
+    programme: 'La météo',
+    start: DateTime.utc(2026, 12, 4, 19, 45),
+    length: const Duration(minutes: 10),
+    serverOffset: const Duration(hours: 1),
+    until: DateTime.utc(2026, 12, 14, 19, 45),
+  ),
+);
 
 /// Ce que mpv reçoit : le nom résolu (`localhost`, sans réseau, tient lieu
 /// de Cloudflare) et l'hôte de la redirection en `Host`.
@@ -105,6 +121,7 @@ void main() {
     WidgetTester tester,
     PlayItem item, {
     required Duration file,
+    NextProgramme? Function(PlayItem item)? next,
   }) async {
     player = FakePlayer()..duration = file;
     refused = false;
@@ -159,6 +176,7 @@ void main() {
             ),
           ),
           downloadsProvider.overrideWith(FakeDownloads.new),
+          if (next != null) nextProgrammeProvider.overrideWithValue(next),
         ],
         child: CouchPlayApp(
           home: Consumer(
@@ -398,5 +416,153 @@ void main() {
     expect(player.urls.last, _target);
     expect(player.stops, greaterThan(stops));
     await close(tester);
+  });
+
+  group('programme suivant (D-098)', () {
+    // Vraies largeurs de lettres : les boutons du panneau tiennent.
+    setUpAll(loadRoboto);
+
+    /// Après le journal vient [_following], en replay.
+    NextProgramme? replayNext(PlayItem item) =>
+        item.key == _past.key ? (item: _following, live: null) : null;
+
+    /// Fin normale du fichier du journal, programme fini.
+    Future<void> finish(WidgetTester tester) async {
+      player
+        ..position = const Duration(minutes: 45, seconds: 40)
+        ..cut();
+      await run(tester);
+    }
+
+    testWidgets('fin du replay : panneau « Programme suivant », le suivant '
+        's\'ouvre seul après 10 s et sa progression s\'enregistre', (
+      tester,
+    ) async {
+      await mount(
+        tester,
+        _past,
+        file: const Duration(minutes: 45, seconds: 40),
+        next: replayNext,
+      );
+      await open(tester);
+      await finish(tester);
+      expect(byKey('player.nextPanel'), findsOneWidget);
+      expect(find.text('Programme suivant dans 10 s'), findsOneWidget);
+      expect(find.text(_following.title), findsOneWidget);
+      expect(find.text(_cutMessage), findsNothing);
+
+      await run(tester, const Duration(seconds: 10));
+      await run(tester, const Duration(milliseconds: 400));
+      await run(tester);
+      expect(byKey('player.nextPanel'), findsNothing);
+      expect(player.urls, hasLength(2));
+      expect(server.calls, 2);
+      expect(
+        server.last?.uri.path,
+        '/timeshift/u/p/10/2026-12-04:20-45/9001.ts',
+      );
+      expect(player.opened.last.start, isNull, reason: 'depuis le début');
+
+      player.position = const Duration(minutes: 2);
+      await close(tester);
+      expect(saved(_following)?.position, const Duration(minutes: 2));
+      expect(saved(_past)?.watched, isTrue);
+    });
+
+    testWidgets('« Lire maintenant » ouvre tout de suite ; « Annuler » '
+        'retire le panneau sans rien ouvrir', (tester) async {
+      await mount(
+        tester,
+        _past,
+        file: const Duration(minutes: 45, seconds: 40),
+        next: replayNext,
+      );
+      await open(tester);
+      // Fin de l'animation d'ouverture : les boutons sont à leur place.
+      await run(tester, const Duration(seconds: 1));
+      await finish(tester);
+      await tester.tap(byKey('player.nextCancel'));
+      await run(tester, const Duration(seconds: 11));
+      expect(byKey('player.nextPanel'), findsNothing);
+      expect(player.urls, hasLength(1));
+
+      // Retour en arrière puis nouvelle fin : proposé de nouveau.
+      await finish(tester);
+      expect(byKey('player.nextPanel'), findsOneWidget);
+      await tester.tap(byKey('player.nextPlay'));
+      await run(tester, const Duration(milliseconds: 400));
+      await run(tester);
+      expect(player.urls, hasLength(2));
+      await close(tester);
+    });
+
+    testWidgets('suivant en cours : le direct remplace le lecteur, dont le '
+        'flux est arrêté', (tester) async {
+      await mount(
+        tester,
+        _past,
+        file: const Duration(minutes: 45, seconds: 40),
+        next: (item) => (
+          item: _following,
+          live: (context) => Navigator.of(context).pushReplacement(
+            MaterialPageRoute<void>(builder: (_) => const Text('direct')),
+          ),
+        ),
+      );
+      await open(tester);
+      await finish(tester);
+      expect(find.text('Programme suivant dans 10 s'), findsOneWidget);
+      final stops = player.stops;
+
+      await run(tester, const Duration(seconds: 10));
+      await run(tester, const Duration(seconds: 1));
+      expect(find.text('direct'), findsOneWidget);
+      expect(find.byType(PlayerScreen), findsNothing);
+      expect(player.urls, hasLength(1), reason: 'pas de replay ouvert');
+      expect(player.stops, greaterThan(stops));
+      expect(server.calls, 1);
+    });
+
+    testWidgets('sans programme suivant (par défaut) : aucun panneau, le '
+        'lecteur reste sur la fin', (tester) async {
+      await mount(
+        tester,
+        _past,
+        file: const Duration(minutes: 45, seconds: 40),
+      );
+      await open(tester);
+      await finish(tester);
+      await run(tester, const Duration(seconds: 11));
+      expect(byKey('player.nextPanel'), findsNothing);
+      expect(find.byType(PlayerScreen), findsOneWidget);
+      expect(player.urls, hasLength(1));
+      await close(tester);
+    });
+
+    testWidgets('fin d\'un instantané au bord du direct : pas encore de '
+        'suivant, le programme n\'est pas fini', (tester) async {
+      final start = DateTime.now().toUtc().subtract(
+        const Duration(minutes: 13),
+      );
+      final live = _replay(start, length: const Duration(minutes: 65));
+      var asked = 0;
+      await mount(
+        tester,
+        live,
+        file: const Duration(minutes: 13),
+        next: (item) {
+          asked++;
+          return (item: _following, live: null);
+        },
+      );
+      await open(tester);
+      player
+        ..position = const Duration(minutes: 13)
+        ..cut();
+      await run(tester);
+      expect(byKey('player.nextPanel'), findsNothing);
+      expect(asked, 0);
+      await close(tester);
+    });
   });
 }
