@@ -15,12 +15,18 @@ final class Programme {
     required this.stop,
     required this.title,
     this.description,
+    this.serverOffset,
   });
 
   final DateTime start;
   final DateTime stop;
   final String title;
   final String? description;
+
+  /// Décalage de l'heure du serveur sur UTC au début du programme, pour
+  /// bâtir l'adresse d'un replay (`ServerClient.replayUri`) ; connu seulement
+  /// pour un programme de `get_simple_data_table`, jamais gardé en cache.
+  final Duration? serverOffset;
 
   /// Part écoulée à [at], de 0 à 1.
   double progress(DateTime at) {
