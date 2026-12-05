@@ -58,6 +58,7 @@ final class _FakeRepository extends GuideRepository {
   @override
   Future<Loaded<Guide>> guide(
     Set<String> channels, {
+    Map<String, int> archiveDays = const {},
     bool refresh = false,
   }) async => _answer(channels, refresh);
 }
@@ -210,6 +211,30 @@ void main() {
       expect(c.read(onAirProvider('chaine2.test')), isNull);
     },
   );
+
+  test('passé gardé pour les chaînes à archive, la plus profonde quand deux '
+      'chaînes partagent un id du guide', () async {
+    final now = DateTime.now();
+    final start = _date(now.subtract(const Duration(hours: 21)));
+    final stop = _date(now.subtract(const Duration(hours: 20)));
+    // chaine1.test : 9001 (10 jours d'archive), 9006 et 9008 (aucune) ;
+    // chaine7.test : sans archive.
+    xml = _guide(['chaine1.test', 'chaine7.test'], now).replaceFirst(
+      '</tv>',
+      '${[
+        for (final id in ['chaine1.test', 'chaine7.test']) '<programme start="$start" stop="$stop" channel="$id">'
+              '<title>Hier sur $id</title></programme>',
+      ].join()}</tv>',
+    );
+    final c = await container();
+    final loaded = await guide(c);
+    expect(loaded.programmes['chaine1.test'], hasLength(2));
+    expect(
+      loaded.programmes['chaine1.test']!.first.title,
+      'Hier sur chaine1.test',
+    );
+    expect(loaded.programmes['chaine7.test'], hasLength(1));
+  });
 
   test('pas de guide (serveur sans guide) : guide vide, sans erreur, les '
       'chaînes restent', () async {

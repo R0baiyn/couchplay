@@ -29,13 +29,21 @@ class GuideRepository {
   /// le second trouve souvent le cache du premier.
   Future<void> _queue = Future.value();
 
-  Future<Loaded<Guide>> guide(Set<String> channels, {bool refresh = false}) {
-    final result = _queue.then((_) => _load(channels, refresh));
+  Future<Loaded<Guide>> guide(
+    Set<String> channels, {
+    Map<String, int> archiveDays = const {},
+    bool refresh = false,
+  }) {
+    final result = _queue.then((_) => _load(channels, archiveDays, refresh));
     _queue = result.then((_) {}, onError: (_) {});
     return result;
   }
 
-  Future<Loaded<Guide>> _load(Set<String> channels, bool refresh) async {
+  Future<Loaded<Guide>> _load(
+    Set<String> channels,
+    Map<String, int> archiveDays,
+    bool refresh,
+  ) async {
     // Nom fixe et sûr : jamais null.
     final path = _cache.path('guide')!;
     final savedAt = await _cache.savedAt(path);
@@ -61,7 +69,9 @@ class GuideRepository {
       }
       rethrow;
     }
-    return Loaded(await _readAndStore(download, path, channels, _now()));
+    return Loaded(
+      await _readAndStore(download, path, channels, archiveDays, _now()),
+    );
   }
 }
 
@@ -74,6 +84,7 @@ Future<Guide> _readAndStore(
   String download,
   String path,
   Set<String> channels,
+  Map<String, int> archiveDays,
   DateTime now,
 ) async {
   final watch = Stopwatch()..start();
@@ -87,6 +98,7 @@ Future<Guide> _readAndStore(
           final guide = await readGuideFile(
             download,
             channels: channels,
+            archiveDays: archiveDays,
             now: now,
           );
           final text = jsonEncode(guide.toJson());
