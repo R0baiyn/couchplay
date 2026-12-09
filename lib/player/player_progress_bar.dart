@@ -6,7 +6,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../format.dart';
 
-/// Barre de progression : temps écoulé, curseur, durée.
+/// Barre de progression : `écoulé / durée`, curseur, `-restant`.
 class PlayerProgressBar extends StatefulWidget {
   const PlayerProgressBar({
     super.key,
@@ -121,6 +121,11 @@ class PlayerProgressBarState extends State<PlayerProgressBar> {
                   formatTime(Duration(seconds: current.round())),
                   key: const ValueKey('player.elapsed'),
                 ),
+                const Text(' / '),
+                Text(
+                  formatTime(Duration(seconds: max.round())),
+                  key: const ValueKey('player.duration'),
+                ),
                 Expanded(
                   child: Slider(
                     key: const ValueKey('player.progress'),
@@ -140,8 +145,8 @@ class PlayerProgressBarState extends State<PlayerProgressBar> {
                   ),
                 ),
                 Text(
-                  formatTime(Duration(seconds: max.round())),
-                  key: const ValueKey('player.duration'),
+                  '-${formatTime(Duration(seconds: (max - current).round()))}',
+                  key: const ValueKey('player.remaining'),
                 ),
               ],
             );
