@@ -13,6 +13,8 @@ import 'package:couchplay/live/live_tuner.dart';
 import 'package:couchplay/live/replay_next.dart';
 import 'package:couchplay/player/playback.dart';
 import 'package:couchplay/television.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -435,6 +437,42 @@ void main() {
     await run(tester);
     expect(player.volume, chosen);
     await close(tester);
+  });
+
+  testWidgets('volume (hors TV) : après un clic ou un glisser de souris sur '
+      'la barre, ↑ ↓ zappent toujours et ne touchent pas au volume', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      await open(tester);
+      await showBars(tester);
+
+      await tester.tap(byKey('player.volume'), kind: PointerDeviceKind.mouse);
+      await run(tester);
+      final chosen = player.volume;
+      expect(chosen, closeTo(50, 5));
+      final drag = await tester.startGesture(
+        tester.getCenter(byKey('player.volume')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(20, 0));
+      await drag.up();
+      await run(tester);
+      final volumes = [...player.volumes];
+      expect(volumes.length, greaterThan(1));
+
+      await key(tester, LogicalKeyboardKey.arrowUp);
+      await afterZap(tester);
+      expect(player.urls.last, _url('9001'));
+      await key(tester, LogicalKeyboardKey.arrowDown);
+      await afterZap(tester);
+      expect(player.urls.last, _url('9002'));
+      expect(player.volumes, volumes);
+      await close(tester);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('volume gardé d\'une chaîne à l\'autre, son coupé compris', (
