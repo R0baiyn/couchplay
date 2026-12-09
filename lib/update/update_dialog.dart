@@ -8,7 +8,9 @@ import '../logging.dart';
 import 'updater.dart';
 
 /// « Version X disponible » et ses notes. « Mettre à jour » l'installe tout
-/// de suite (Windows relance l'app, Android ouvre son installateur) ;
+/// de suite (Windows relance l'app ; Android l'installe et ferme l'app, ce
+/// que [Installer.closingNotice] dit avant et après, ou ouvre son
+/// installateur) ;
 /// « Plus tard » la télécharge en fond, et elle s'installe à la fermeture
 /// (Windows) ou au prochain démarrage (Android). Sous Linux, rien ne se
 /// télécharge : « Ouvrir la page » ouvre la release dans le navigateur.
@@ -23,6 +25,7 @@ Future<void> showUpdateDialog(
   if (updater.installer.openPage case final openPage?) {
     return _showPageDialog(context, openPage, update);
   }
+  final closing = updater.installer.closingNotice;
   final now = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -35,6 +38,11 @@ Future<void> showUpdateDialog(
           children: [
             if (update.notes.isNotEmpty)
               Text(update.notes, key: const ValueKey('update.notes')),
+            if (closing != null)
+              Text(
+                'Mettre à jour : $closing',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             Text(
               'Plus tard : elle s\'installera ${updater.installer.later}.',
               style: Theme.of(context).textTheme.bodySmall,
@@ -132,9 +140,17 @@ Future<void> showUpdateDialog(
     ),
   );
   try {
-    // Windows ferme l'app ici ; Android ouvre son installateur par-dessus.
+    // Windows ferme l'app ici ; Android ouvre son installateur par-dessus,
+    // ou installe et ferme l'app quelques secondes plus tard : redit.
     await updater.installNow(update);
     navigator.pop();
+    if (closing != null) {
+      // Tenu jusqu'à la fermeture : Android installe en ~25 s sur un
+      // appareil lent (émulateur arm64 traduit, S096).
+      messenger.showSnackBar(
+        SnackBar(content: Text(closing), duration: const Duration(minutes: 1)),
+      );
+    }
   } on Object catch (e, stack) {
     // Toute erreur, pas seulement une Exception : la fenêtre de progression
     // ne se ferme pas seule, elle bloquerait l'app.

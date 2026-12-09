@@ -19,7 +19,11 @@ final class _FakeInstaller implements Installer {
     this.fails = false,
     this.signed = false,
     this.free,
+    this.closingNotice,
   });
+
+  @override
+  final String? closingNotice;
 
   /// Réponse de [freeSpace] : `null`, place inconnue.
   final int? free;
@@ -96,12 +100,14 @@ void main() {
     bool signed = false,
     int? free,
     FakeAdapter? adapter,
+    String? closingNotice,
   }) async {
     final installer = _FakeInstaller(
       Directory('${work.path}${Platform.pathSeparator}update'),
       fails: fails,
       signed: signed,
       free: free,
+      closingNotice: closingNotice,
     );
     final updater = Updater(
       version: '0.1.0',
@@ -153,6 +159,31 @@ void main() {
     await waitFor(tester, () => installer.installs > 0);
     expect(installer.installs, 1);
     expect(find.textContaining('Téléchargement'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets("message de fermeture : lu avant, redit après la validation", (
+    tester,
+  ) async {
+    final (_, installer) = await open(tester, closingNotice: 'Va se fermer.');
+    expect(find.text('Mettre à jour : Va se fermer.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('update.install')));
+    await waitFor(tester, () => installer.installs > 0);
+    expect(find.textContaining('Téléchargement'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.text('Va se fermer.'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('sans message de fermeture : ni avant, ni après', (tester) async {
+    final (_, installer) = await open(tester);
+    expect(find.textContaining('Mettre à jour :'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('update.install')));
+    await waitFor(tester, () => installer.installs > 0);
     expect(find.byType(SnackBar), findsNothing);
   });
 
