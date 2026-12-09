@@ -156,6 +156,7 @@ Future<Installer?> _installer() async {
     return AndroidInstaller(
       assetSuffix: suffix,
       workDir: Directory('${cache.path}/update'),
+      sdk: await AndroidInstaller.deviceSdk(),
     );
   }
   if (Platform.isLinux) return LinuxInstaller();

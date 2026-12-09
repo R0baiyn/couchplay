@@ -163,6 +163,10 @@ abstract interface class Installer {
   /// s'installera … ».
   String get later;
 
+  /// Dit, avant puis après « Mettre à jour », que l'app va se fermer pour
+  /// s'installer sans rien demander ; `null` quand ce n'est pas le cas.
+  String? get closingNotice;
+
   /// Dossier du téléchargement, vidé avant chaque préparation.
   Directory get workDir;
 

@@ -25,6 +25,9 @@ final class LinuxInstaller implements Installer {
   bool get signed => false;
 
   @override
+  String? get closingNotice => null;
+
+  @override
   String get later => 'jamais seule';
 
   @override

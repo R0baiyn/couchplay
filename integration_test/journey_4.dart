@@ -66,6 +66,9 @@ final class _FakeInstaller implements Installer {
   String get later => 'à la fermeture de l’app';
 
   @override
+  String? get closingNotice => null;
+
+  @override
   String get packageName => 'update.exe';
 
   @override

@@ -1,7 +1,9 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:couchplay/logging.dart';
 import 'package:couchplay/update/android_installer.dart';
+import 'package:couchplay/update/updater.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -110,6 +112,172 @@ void main() {
 
       expect(await installer.installPending('1.0.0'), isTrue);
       expect(dir.existsSync(), isTrue);
+    });
+  });
+
+  group('mise à jour sans confirmation', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('couchplay/update');
+    const codec = StandardMethodCodec();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late Directory dir;
+    late File journal;
+
+    /// Appels reçus par le canal simulé : `méthode(argument)`.
+    late List<String> calls;
+
+    /// Méthodes du canal qui lèvent l'erreur d'Android.
+    late Set<String> failing;
+
+    File session() => File('${dir.path}/session');
+
+    AndroidInstaller installer({int sdk = 31}) =>
+        AndroidInstaller(assetSuffix: '', workDir: dir, sdk: sdk);
+
+    /// Statut de la session [id] envoyé par `MainActivity.kt` au retour
+    /// d'Android ; laisse finir ce qu'il déclenche.
+    Future<void> status(int id, int status) async {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        codec.encodeMethodCall(
+          MethodCall('sessionStatus', {'id': id, 'status': status}),
+        ),
+        (_) {},
+      );
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('couchplay_session_');
+      File('${dir.path}/couchplay.apk').writeAsStringSync('apk');
+      journal = File('${dir.path}/couchplay.log');
+      openJournal(journal);
+      calls = [];
+      failing = {};
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add('${call.method}(${call.arguments})');
+        if (failing.contains(call.method)) {
+          throw PlatformException(code: 'session', message: 'refusée');
+        }
+        return switch (call.method) {
+          'prepareSession' => 7,
+          'install' => 'com.exemple.installateur',
+          _ => null,
+        };
+      });
+    });
+    tearDown(() async {
+      messenger.setMockMethodCallHandler(channel, null);
+      channel.setMethodCallHandler(null);
+      await closeJournal();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+
+    test('préparée : la session est créée et son id gardé', () async {
+      await installer().prepared(
+        Update(version: '9.9.9', notes: '', asset: Uri(), size: 3),
+        File('${dir.path}/couchplay.apk'),
+        null,
+      );
+      expect(calls, ['prepareSession(null)']);
+      expect(session().readAsStringSync(), '7');
+      expect(File('${dir.path}/version').readAsStringSync(), '9.9.9');
+    });
+
+    test('préparée, session refusée : rien ne lève, pas d\'id', () async {
+      failing.add('prepareSession');
+      await installer().prepared(
+        Update(version: '9.9.9', notes: '', asset: Uri(), size: 3),
+        File('${dir.path}/couchplay.apk'),
+        null,
+      );
+      expect(session().existsSync(), isFalse);
+      expect(File('${dir.path}/version').readAsStringSync(), '9.9.9');
+    });
+
+    test('installNow : session gardée reprise puis validée', () async {
+      session().writeAsStringSync('7');
+      await installer().installNow();
+      expect(calls, ['prepareSession(7)', 'commitSession(7)']);
+      expect(session().existsSync(), isFalse, reason: 'validée une fois');
+      await flushJournal();
+      expect(journal.readAsStringSync(), contains('session 7 validée'));
+    });
+
+    test('installNow sans session gardée : préparée puis validée', () async {
+      await installer().installNow();
+      expect(calls, ['prepareSession(null)', 'commitSession(7)']);
+    });
+
+    // Le test de la ligne de branchement de l'API (D-081) : sans elle,
+    // Android 11 prendrait le chemin de la session.
+    test(
+      "avant Android 12 (API 30) : l'installateur seul, sans session",
+      () async {
+        session().writeAsStringSync('7');
+        await installer(sdk: 30).installNow();
+        expect(calls, ['install(null)']);
+      },
+    );
+
+    test(
+      "session refusée à la préparation : l'installateur d'Android",
+      () async {
+        failing.add('prepareSession');
+        await installer().installNow();
+        expect(calls, ['prepareSession(null)', 'install(null)']);
+        await flushJournal();
+        expect(journal.readAsStringSync(), contains('session impossible'));
+      },
+    );
+
+    test("validation refusée : id oublié, l'installateur d'Android", () async {
+      session().writeAsStringSync('7');
+      failing.add('commitSession');
+      await installer().installNow();
+      expect(calls, ['prepareSession(7)', 'commitSession(7)', 'install(null)']);
+      expect(session().existsSync(), isFalse);
+    });
+
+    test('confirmation demandée : rien d\'autre côté Dart', () async {
+      await installer().installNow();
+      calls.clear();
+      await status(7, -1); // STATUS_PENDING_USER_ACTION
+      expect(calls, isEmpty);
+      await flushJournal();
+      expect(journal.readAsStringSync(), contains('session 7 : statut -1'));
+    });
+
+    test("échec de la session : l'installateur d'Android", () async {
+      await installer().installNow();
+      calls.clear();
+      await status(7, 1); // STATUS_FAILURE
+      expect(calls, ['install(null)']);
+      await flushJournal();
+      expect(journal.readAsStringSync(), contains('session 7 : statut 1'));
+    });
+
+    test("annulée sur l'écran d'Android : pas de second écran", () async {
+      await installer().installNow();
+      calls.clear();
+      await status(7, 3); // STATUS_FAILURE_ABORTED
+      expect(calls, isEmpty);
+    });
+
+    test(
+      "au démarrage (API 31) : l'installateur d'Android, comme avant",
+      () async {
+        File('${dir.path}/version').writeAsStringSync('9.9.9');
+        session().writeAsStringSync('7');
+        expect(await installer().installPending('1.0.0'), isTrue);
+        expect(calls, ['install(null)']);
+      },
+    );
+
+    test('message de fermeture seulement sans confirmation', () {
+      expect(installer().closingNotice, contains('va se fermer'));
+      expect(installer(sdk: 30).closingNotice, isNull);
     });
   });
 }

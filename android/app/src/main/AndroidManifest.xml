@@ -3,6 +3,9 @@
     <!-- Mises à jour : ouvrir l'installateur sur l'APK téléchargé. Android
          demande à l'utilisateur de l'autoriser la première fois. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- Android 12+ : la mise à jour de soi s'installe sans l'écran de
+         confirmation (permission normale, accordée à l'installation). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <!-- TV : ni écran tactile ni interface TV exigés, l'app s'installe
          aussi sur téléphone et tablette. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
@@ -49,6 +52,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_paths"/>
         </provider>
+        <!-- Statut d'une mise à jour sans confirmation (SelfUpdate.kt) :
+             seul Android l'envoie, par le PendingIntent de l'app. -->
+        <receiver
+            android:name=".UpdateStatusReceiver"
+            android:exported="false"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

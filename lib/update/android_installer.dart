@@ -27,15 +27,38 @@ String? androidAssetSuffixFor(List<String> supported64BitAbis, Abi current) =>
     ? androidAssetSuffix(Abi.androidArm64)
     : androidAssetSuffix(current);
 
-/// Installation sous Android : l'installateur du système s'ouvre sur l'APK
-/// téléchargé, et Android demande une confirmation à chaque fois.
+/// Installation sous Android. Dès Android 12 ([sdk] ≥ 31), « Mettre à
+/// jour » installe sans l'écran de confirmation d'Android (D-111) : une
+/// session de l'app, préparée dès le téléchargement (APK copié dedans, id
+/// gardé dans [workDir]), puis validée ; Android ferme l'app. La session vit
+/// dans le système et survit à la mort du processus. Sous Android 12, ou si
+/// la session échoue, l'installateur du système s'ouvre sur l'APK et
+/// demande une confirmation.
 ///
 /// Remise à plus tard, la mise à jour reste dans [workDir] avec sa version :
 /// au démarrage suivant, l'installateur s'ouvre de lui-même, sauf si la
 /// place manque : il attend alors l'accord de l'utilisateur. Refusée, elle
 /// revient au démarrage d'après. Une fois installée, le dossier est vidé.
 final class AndroidInstaller implements Installer {
-  AndroidInstaller({required this.assetSuffix, required this.workDir});
+  AndroidInstaller({
+    required this.assetSuffix,
+    required this.workDir,
+    this.sdk = 0,
+  });
+
+  /// Version d'Android (API, [deviceSdk]) ; 0 : inconnue, l'installateur du
+  /// système.
+  final int sdk;
+
+  /// Android 12 : la session s'installe sans confirmation.
+  static const _selfUpdateSdk = 31;
+
+  bool get _selfUpdate => sdk >= _selfUpdateSdk;
+
+  /// Statut d'une session annulée sur l'écran d'Android
+  /// (`STATUS_FAILURE_ABORTED`) : l'utilisateur a dit non, pas de second
+  /// écran.
+  static const _aborted = 3;
 
   /// Canal de `MainActivity.kt`. Il ne reçoit aucun chemin : l'APK est
   /// toujours `<cache>/update/couchplay.apk`, seul fichier que l'app expose
@@ -57,6 +80,26 @@ final class AndroidInstaller implements Installer {
     return androidAssetSuffixFor(abis ?? const [], current ?? Abi.current());
   }
 
+  /// Version d'Android (API) ; écrit au journal l'installateur de référence
+  /// de l'app. 0 si le canal ne répond pas.
+  static Future<int> deviceSdk() async {
+    try {
+      final info = await _channel.invokeMapMethod<String, Object?>(
+        'androidInfo',
+      );
+      final sdk = info?['sdk'] as int? ?? 0;
+      log(
+        'Mise à jour : Android API $sdk, '
+        'installée par ${info?['installer'] ?? 'inconnu'}',
+      );
+      return sdk;
+    } on PlatformException {
+      return 0;
+    } on MissingPluginException {
+      return 0;
+    }
+  }
+
   @override
   final String assetSuffix;
 
@@ -75,6 +118,12 @@ final class AndroidInstaller implements Installer {
   String get later => 'au prochain démarrage de CouchPlay';
 
   @override
+  String? get closingNotice => _selfUpdate
+      ? 'CouchPlay va se fermer pour se mettre à jour. Rouvre-la dans '
+            'quelques secondes.'
+      : null;
+
+  @override
   String get packageName => 'couchplay.apk';
 
   File get _apk => File('${workDir.path}/$packageName');
@@ -82,12 +131,92 @@ final class AndroidInstaller implements Installer {
   /// Écrite une fois l'APK vérifié : sans elle, le fichier est incomplet.
   File get _version => File('${workDir.path}/version');
 
-  @override
-  Future<void> prepared(Update update, File package, String? sha256) =>
-      _version.writeAsString(update.version);
+  /// Id de la session prête, écrit une fois l'APK copié dedans.
+  File get _session => File('${workDir.path}/session');
 
+  /// L'APK vérifié prépare aussi la session : la validation restera rapide.
+  /// Un échec n'empêche rien : [installNow] la retente, puis se replie.
+  @override
+  Future<void> prepared(Update update, File package, String? sha256) async {
+    await _version.writeAsString(update.version);
+    if (!_selfUpdate) return;
+    try {
+      await _prepareSession();
+    } on PlatformException catch (e) {
+      log('Mise à jour : session impossible à préparer', error: e.code);
+    }
+  }
+
+  /// Id de la session prête : celle de [_session] si Android l'a encore,
+  /// sinon une nouvelle (`prepareSession` du canal).
+  Future<int> _prepareSession() async {
+    int? stored;
+    try {
+      stored = int.tryParse(await _session.readAsString());
+    } on FileSystemException {
+      // Aucune session gardée.
+    }
+    final id = await _channel.invokeMethod<int>('prepareSession', stored);
+    if (id == null) throw PlatformException(code: 'session');
+    await _session.writeAsString('$id');
+    log(
+      id == stored
+          ? 'Mise à jour : session $id reprise'
+          : 'Mise à jour : session $id préparée',
+    );
+    return id;
+  }
+
+  /// Une session validée ou refusée ne resert pas.
+  Future<void> _forgetSession() async {
+    try {
+      await _session.delete();
+    } on FileSystemException {
+      // Déjà effacée.
+    }
+  }
+
+  /// Dès Android 12, la session est validée : Android installe sans rien
+  /// demander et ferme l'app ; son statut arrive à [_onStatus]. Session
+  /// impossible : l'installateur du système.
   @override
   Future<void> installNow() async {
+    if (_selfUpdate) {
+      try {
+        final id = await _prepareSession();
+        _channel.setMethodCallHandler(_onStatus);
+        await _channel.invokeMethod<void>('commitSession', id);
+        await _forgetSession();
+        log('Mise à jour : session $id validée');
+        return;
+      } on PlatformException catch (e) {
+        log(
+          "Mise à jour : session impossible, installateur d'Android",
+          error: e.code,
+        );
+        await _forgetSession();
+      }
+    }
+    await _openInstaller();
+  }
+
+  /// Statut d'une session validée (`sessionStatus` de `MainActivity.kt`).
+  /// Confirmation demandée (-1) : l'écran d'Android est déjà ouvert ;
+  /// réussite (0) : Android ferme l'app ; annulée sur cet écran : rien.
+  /// Tout autre échec : l'installateur du système.
+  Future<void> _onStatus(MethodCall call) async {
+    if (call.method != 'sessionStatus') return;
+    final args = call.arguments as Map<Object?, Object?>;
+    final status = args['status'];
+    log('Mise à jour : session ${args['id']} : statut $status');
+    if (status is int && status > 0 && status != _aborted) {
+      await _openInstaller();
+    }
+  }
+
+  /// Ouvre l'installateur du système sur l'APK : Android demande une
+  /// confirmation.
+  Future<void> _openInstaller() async {
     // Le paquet de l'installateur du système qui ouvre l'APK ; vide : aucun
     // trouvé, Android a choisi l'app (D-060).
     final installer = await _channel.invokeMethod<String>('install');
@@ -130,7 +259,9 @@ final class AndroidInstaller implements Installer {
     // Retenue (place insuffisante) : elle reste là pour plus tard.
     if (allow != null && !await allow(await _apk.length())) return false;
     try {
-      await installNow();
+      // Au démarrage, toujours l'installateur du système : une session
+      // fermerait l'app à peine ouverte (S097 change ce démarrage).
+      await _openInstaller();
     } on PlatformException {
       // Installation impossible (APK refusé, aucun installateur) : place
       // nette, sinon la même erreur reviendrait à chaque démarrage et

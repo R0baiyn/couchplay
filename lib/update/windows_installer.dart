@@ -59,6 +59,9 @@ final class WindowsInstaller implements Installer {
   bool get signed => true;
 
   @override
+  String? get closingNotice => null;
+
+  @override
   String get later => 'à la fermeture de CouchPlay';
 
   @override

@@ -82,13 +82,25 @@ class MainActivity : FlutterActivity() {
         //   choisir l'APK arm64 même quand l'app installée tourne en armv7.
         // - freeSpace : octets libres du volume du cache (/data), où vont
         //   l'APK et l'installation : StatFs marche sur toutes les ABI.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "couchplay/update")
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "install" -> install(result)
-                    "supported64BitAbis" -> result.success(Build.SUPPORTED_64_BIT_ABIS.toList())
-                    "freeSpace" -> result.success(StatFs(cacheDir.path).availableBytes)
-                    else -> result.notImplemented()
+        // - androidInfo : version de l'API et installateur de référence de
+        //   l'app, pour le journal.
+        // - prepareSession (id gardé ou null) → id ; commitSession (id) :
+        //   mise à jour sans confirmation, Android 12+ (SelfUpdate.kt). Le
+        //   statut revient vers Dart par sessionStatus({id, status}).
+        updateChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "couchplay/update")
+            .apply {
+                setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "install" -> install(result)
+                        "supported64BitAbis" -> result.success(Build.SUPPORTED_64_BIT_ABIS.toList())
+                        "freeSpace" -> result.success(StatFs(cacheDir.path).availableBytes)
+                        "androidInfo" -> result.success(
+                            mapOf("sdk" to Build.VERSION.SDK_INT, "installer" to installSource()),
+                        )
+                        "prepareSession" -> prepareSession(call.arguments as? Int, result)
+                        "commitSession" -> commitSession(call.arguments as? Int, result)
+                        else -> result.notImplemented()
+                    }
                 }
             }
     }
@@ -96,6 +108,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         abandonFocus()
         audioChannel = null
+        updateChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -149,14 +162,50 @@ class MainActivity : FlutterActivity() {
         audioChannel?.invokeMethod("interrupted", reason)
     }
 
-    private fun install(result: MethodChannel.Result) {
-        val apk = File(cacheDir, "update/couchplay.apk")
-        // L'APK d'une autre app s'installerait à côté, sans la
-        // vérification de signature d'une mise à jour : refusé. Illisible,
-        // l'installateur d'Android le refusera de lui-même.
+    /// L'APK de la mise à jour : chemin fixe, rien ne vient de Dart.
+    private val updateApk get() = File(cacheDir, "update/couchplay.apk")
+
+    /// L'APK d'une autre app s'installerait à côté, sans la vérification de
+    /// signature d'une mise à jour : refusé. Illisible, Android le refusera
+    /// de lui-même.
+    private fun foreignApk(apk: File): Boolean {
         @Suppress("DEPRECATION")
         val archive = packageManager.getPackageArchiveInfo(apk.path, 0)
-        if (archive != null && archive.packageName != packageName) {
+        return archive != null && archive.packageName != packageName
+    }
+
+    private fun prepareSession(id: Int?, result: MethodChannel.Result) {
+        val apk = updateApk
+        when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> result.error("session", "Android < 12", null)
+            foreignApk(apk) -> result.error("session", "APK d'une autre app", null)
+            else -> SelfUpdate(this).prepare(id, apk, result)
+        }
+    }
+
+    private fun commitSession(id: Int?, result: MethodChannel.Result) = when {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> result.error("session", "Android < 12", null)
+        id == null -> result.error("session", "id manquant", null)
+        else -> SelfUpdate(this).commit(id, result)
+    }
+
+    /// Paquet qui a installé l'app, sinon celui qui l'a demandé
+    /// (com.android.shell par adb), null si inconnu.
+    private fun installSource(): String? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            packageManager.getInstallSourceInfo(packageName)
+                .let { it.installingPackageName ?: it.initiatingPackageName }
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getInstallerPackageName(packageName)
+        }
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
+    }
+
+    private fun install(result: MethodChannel.Result) {
+        val apk = updateApk
+        if (foreignApk(apk)) {
             result.error("install", "APK d'une autre app", null)
             return
         }
@@ -183,8 +232,9 @@ class MainActivity : FlutterActivity() {
             // de l'app.
             result.success("")
         } catch (e: ActivityNotFoundException) {
-            // Appareil sans installateur d'applications.
-            result.error("install", e.message, null)
+            // Appareil sans installateur d'applications. Le nom de
+            // l'erreur seul : son message recopie l'adresse de l'APK.
+            result.error("install", e.javaClass.simpleName, null)
         }
     }
 

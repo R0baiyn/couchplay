@@ -66,6 +66,9 @@ final class _FakeInstaller implements Installer {
   String get later => 'plus tard';
 
   @override
+  String? get closingNotice => null;
+
+  @override
   String get packageName => 'update.zip';
 
   @override
