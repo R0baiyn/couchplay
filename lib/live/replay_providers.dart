@@ -39,9 +39,15 @@ final class ChannelReplay extends AsyncNotifier<List<Programme>> {
 
   /// « Actualiser » : relit la chaîne, même dans l'heure ; la liste affichée
   /// reste pendant ce temps, et en cas d'échec.
-  Future<void> refresh() async {
+  Future<void> refresh() => _reload(refresh: true);
+
+  /// La page redevient visible : relit la chaîne si sa liste date de plus
+  /// d'une heure ([ReplayRepository.maxAge]), sinon aucune requête (D-113).
+  Future<void> revisit() => _reload(refresh: false);
+
+  Future<void> _reload({required bool refresh}) async {
     final result = await AsyncValue.guard(
-      () => _load(ref.read(replayRepositoryProvider), refresh: true),
+      () => _load(ref.read(replayRepositoryProvider), refresh: refresh),
     );
     if (ref.mounted && result.hasValue) state = result;
   }

@@ -84,11 +84,15 @@ void main() {
   late Completer<void>? gate;
   late bool failing;
 
+  /// Heure de l'appareil, [_now] sauf si un test l'avance.
+  late DateTime clock;
+
   setUp(() {
     root = Directory.systemTemp.createTempSync('couchplay_replay_screen_');
     asked = [];
     gate = null;
     failing = false;
+    clock = _now;
   });
   tearDown(() => root.deleteSync(recursive: true));
 
@@ -161,10 +165,10 @@ void main() {
             ref.keepAlive();
             return ReplayRepository(
               ref.watch(serverClientProvider)!,
-              now: () => _now,
+              now: () => clock,
             );
           }),
-          guideNowProvider.overrideWithValue(() => _now),
+          guideNowProvider.overrideWithValue(() => clock),
         ],
         child: const CouchPlayApp(home: ReplayScreen(channel: _channel)),
       ),
@@ -343,6 +347,68 @@ void main() {
     expect(screen.startAt, const Duration(minutes: 12));
   });
 
+  group('page revue (D-113)', () {
+    Future<void> escape(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(find.byType(PlayerScreen), findsNothing);
+    }
+
+    /// L'app passe à l'arrière puis revient.
+    Future<void> resume(WidgetTester tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+    }
+
+    testWidgets('retour du lecteur après plus d’1 h : relue, le replay '
+        'expiré est retiré', (tester) async {
+      // Limite de l'archive : lundi 1er, 09:00 ; puis 11:00.
+      clock = _at(4, 9);
+      await pump(tester);
+      await tap(tester, 'live.replay.day.3');
+      expect(titles(tester), ['Avant la limite']);
+      await tap(tester, _key(_at(1, 10)));
+      clock = _at(4, 11);
+      await escape(tester);
+
+      expect(asked, ['9002', '9002']);
+      expect(titles(tester), isEmpty);
+      expect(byKey('live.replay.empty'), findsOneWidget);
+    });
+
+    testWidgets('retour du lecteur avant 1 h : aucune requête', (tester) async {
+      await pump(tester);
+      await tap(tester, _key(_at(4, 19)));
+      clock = _now.add(const Duration(minutes: 59));
+      await escape(tester);
+      expect(asked, ['9002']);
+    });
+
+    testWidgets('app revenue au premier plan : relue après plus d’1 h, pas '
+        'avant', (tester) async {
+      await pump(tester);
+      clock = _now.add(const Duration(minutes: 30));
+      await resume(tester);
+      expect(asked, ['9002']);
+
+      clock = _at(4, 23);
+      await resume(tester);
+      expect(asked, ['9002', '9002']);
+      expect(titles(tester).first, 'Plus tard');
+    });
+
+    testWidgets('sans retour sur la page, rien ne part : pas de minuterie', (
+      tester,
+    ) async {
+      await pump(tester);
+      clock = _at(4, 23);
+      await tester.pump(const Duration(hours: 2));
+      await settle(tester);
+      expect(asked, ['9002']);
+    });
+  });
+
   group('télécommande', () {
     /// Programme qui a le focus (titre), ou null.
     String? focused() {
@@ -427,6 +493,21 @@ void main() {
       await press(tester, LogicalKeyboardKey.escape);
       expect(find.byType(PlayerScreen), findsNothing);
       expect(focused(), 'Le journal');
+    });
+
+    testWidgets('page relue au retour du lecteur, un programme de plus en '
+        'tête : le focus reste sur le programme regardé', (tester) async {
+      await pump(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.select);
+      clock = _at(4, 23);
+      await press(tester, LogicalKeyboardKey.escape);
+
+      expect(asked, ['9002', '9002']);
+      expect(titles(tester), ['Plus tard', 'En direct', 'Le journal', 'Matin']);
+      expect(focused(), 'Le journal');
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focused(), 'En direct');
     });
   });
 

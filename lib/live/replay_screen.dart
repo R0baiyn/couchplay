@@ -1,12 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../catalog/category_view.dart';
-import '../catalog/player_launch.dart';
 import '../focus_ring.dart';
 import '../focus_scroll.dart';
-import '../format.dart';
-import '../library/library_store.dart';
 import '../poster_image.dart';
 import '../server/status_views.dart';
 import '../television.dart';
@@ -14,6 +13,7 @@ import 'channel.dart';
 import 'channel_list_view.dart';
 import 'guide.dart';
 import 'live_providers.dart';
+import 'replay_day_view.dart';
 import 'replay_providers.dart';
 import 'replay_repository.dart';
 
@@ -42,9 +42,18 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen> {
   var _day = 0;
   var _refreshing = false;
 
-  /// Premier programme du jour affiché : il prend le focus à l'ouverture et
-  /// à chaque changement de jour.
-  final _first = FocusNode(debugLabel: 'premier programme');
+  /// Nœud de chaque programme, par début : le focus le suit quand une
+  /// relecture ajoute des programmes en tête.
+  final _programmes = <DateTime, FocusNode>{};
+
+  /// Début du premier programme du jour affiché : il prend le focus à
+  /// l'ouverture et à chaque changement de jour.
+  DateTime? _first;
+
+  FocusNode _programmeNode(DateTime start) => _programmes.putIfAbsent(
+    start,
+    () => FocusNode(debugLabel: 'programme $start'),
+  );
 
   /// Nœud de chaque puce de jour : ↑ depuis la liste vise celle du jour.
   final _days = <int, FocusNode>{};
@@ -52,10 +61,38 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen> {
   FocusNode _dayNode(int day) =>
       _days.putIfAbsent(day, () => FocusNode(debugLabel: 'jour $day'));
 
+  late final AppLifecycleListener _lifecycle;
+
+  /// La page est devant : ni lecteur ni dialogue par-dessus.
+  var _current = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (_current) _revisit();
+      },
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.of(context)?.isCurrent ?? true;
+    if (current && !_current) _revisit();
+    _current = current;
+  }
+
+  /// La page redevient visible : la liste vieillie est relue.
+  void _revisit() => unawaited(
+    ref.read(channelReplayProvider(widget.channel).notifier).revisit(),
+  );
+
   @override
   void dispose() {
-    _first.dispose();
-    for (final node in _days.values) {
+    _lifecycle.dispose();
+    for (final node in [..._programmes.values, ..._days.values]) {
       node.dispose();
     }
     super.dispose();
@@ -74,7 +111,8 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen> {
   void _select(int day) {
     setState(() => _day = day);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _first.context != null) _first.requestFocus();
+      final first = _programmes[_first];
+      if (mounted && first?.context != null) first!.requestFocus();
     });
   }
 
@@ -89,6 +127,18 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen> {
     final day = _day + step;
     if (day >= 0 && day < count) _select(day);
     return KeyEventResult.handled;
+  }
+
+  /// Programmes de [day] à montrer, le premier noté pour le focus.
+  List<Programme> _shown(List<Programme> all, DateTime day, DateTime now) {
+    final shown = replayProgrammesOfDay(
+      all,
+      day,
+      archiveDays: widget.channel.archiveDays,
+      now: now,
+    );
+    _first = shown.firstOrNull?.start;
+    return shown;
   }
 
   @override
@@ -159,16 +209,11 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen> {
           ),
           Expanded(
             child: switch (replay) {
-              AsyncValue(:final value?) => _ReplayDay(
+              AsyncValue(:final value?) => ReplayDayList(
                 channel: channel,
-                programmes: replayProgrammesOfDay(
-                  value,
-                  days[day],
-                  archiveDays: channel.archiveDays,
-                  now: now,
-                ),
+                programmes: _shown(value, days[day], now),
                 now: now,
-                first: _first,
+                node: _programmeNode,
                 onKey: (node, event) => _arrows(node, event, days.length),
               ),
               AsyncError(:final error) => ErrorView(
@@ -186,110 +231,6 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen> {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Programmes d'un jour, du plus récent au plus ancien.
-class _ReplayDay extends StatelessWidget {
-  const _ReplayDay({
-    required this.channel,
-    required this.programmes,
-    required this.now,
-    required this.first,
-    required this.onKey,
-  });
-
-  final Channel channel;
-  final List<Programme> programmes;
-  final DateTime now;
-  final FocusNode first;
-  final FocusOnKeyEventCallback onKey;
-
-  @override
-  Widget build(BuildContext context) {
-    if (programmes.isEmpty) {
-      return const Center(
-        child: Text(
-          'Pas de programme ce jour-là.',
-          key: ValueKey('live.replay.empty'),
-        ),
-      );
-    }
-    // Voit passer les flèches de la liste, sans être un arrêt.
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onKeyEvent: onKey,
-      child: ListView.builder(
-        itemCount: programmes.length,
-        itemBuilder: (context, i) => _ProgrammeTile(
-          key: ObjectKey(programmes[i]),
-          channel: channel,
-          programme: programmes[i],
-          current: programmes[i].stop.isAfter(now),
-          focusNode: i == 0 ? first : null,
-        ),
-      ),
-    );
-  }
-}
-
-/// Heure, titre, durée et résumé d'un programme ; « Reprendre au début »
-/// s'il est en cours ; « N min vues » ou la coche « vu ». Toucher, clic ou
-/// OK : le lecteur, qui propose de reprendre un replay commencé.
-class _ProgrammeTile extends ConsumerWidget {
-  const _ProgrammeTile({
-    super.key,
-    required this.channel,
-    required this.programme,
-    required this.current,
-    this.focusNode,
-  });
-
-  final Channel channel;
-  final Programme programme;
-  final bool current;
-  final FocusNode? focusNode;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final item = replayItem(channel, programme);
-    final progress = ref.watch(
-      libraryProvider.select((l) => l.progress[item.key]),
-    );
-    final watched = progress?.watched ?? false;
-    final seen = watched ? 0 : (progress?.position.inMinutes ?? 0);
-    return ListTile(
-      key: ValueKey(
-        'live.replay.programme.'
-        '${programme.start.millisecondsSinceEpoch ~/ 1000}',
-      ),
-      focusNode: focusNode,
-      autofocus: focusNode != null,
-      leading: Text(formatClock(programme.start)),
-      title: FocusRing(
-        child: Text(
-          programme.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-      // Une seule ligne, coupée au bout : marques, durée, résumé.
-      subtitle: Text(
-        [
-          if (current) 'Reprendre au début',
-          if (seen > 0) '$seen min vues',
-          formatRuntime(programme.stop.difference(programme.start)),
-          ?programme.description,
-        ].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: watched
-          ? const Icon(Icons.check_circle, semanticLabel: 'Vu')
-          : null,
-      onTap: () => openPlayer(context, ref, item),
     );
   }
 }
