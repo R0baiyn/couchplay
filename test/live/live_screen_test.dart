@@ -178,6 +178,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('écran étroit, clavier : la catégorie choisie dans le panneau '
+      'donne le focus à sa 1re chaîne', (tester) async {
+    await pump(tester, size: const Size(360, 740));
+    await tap(tester, 'live.categoryPicker');
+    // Le panneau s'ouvre sur la catégorie affichée (104) ; la suivante : 1.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await settle(tester);
+    final first = ProviderScope.containerOf(
+      tester.element(find.byType(LiveScreen)),
+    ).read(liveChannelsProvider('1')).requireValue.first;
+    expect(focused(), first.id);
+  });
+
   for (final (television, name) in [
     (true, 'télévision : catégories à gauche, comme sur PC'),
     (false, 'sinon : la catégorie se choisit dans le panneau'),

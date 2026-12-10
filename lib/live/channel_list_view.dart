@@ -21,6 +21,7 @@ class ChannelList extends ConsumerStatefulWidget {
     required this.onRefresh,
     this.header,
     this.focusId,
+    this.focusFirst = false,
   });
 
   final String categoryId;
@@ -36,6 +37,10 @@ class ChannelList extends ConsumerStatefulWidget {
   /// chaque nouvelle valeur.
   final String? focusId;
 
+  /// La 1re chaîne prend le focus à l'ouverture (catégorie choisie dans le
+  /// panneau du bas).
+  final bool focusFirst;
+
   @override
   ConsumerState<ChannelList> createState() => _ChannelListState();
 }
@@ -45,6 +50,14 @@ class _ChannelListState extends ConsumerState<ChannelList> {
 
   /// Nœud de focus de chaque rangée construite, par id de chaîne.
   final _tiles = <String, FocusNode>{};
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.focusFirst) return;
+    final channels = ref.read(liveChannelsProvider(widget.categoryId)).value;
+    if (channels case [final first, ...]) _reveal(first.id);
+  }
 
   @override
   void didUpdateWidget(ChannelList old) {

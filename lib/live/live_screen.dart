@@ -36,6 +36,9 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   /// Dernière chaîne affichée par le lecteur : elle reprend le focus.
   String? _watched;
 
+  /// Catégorie choisie dans le panneau du bas : sa 1re chaîne prend le focus.
+  var _focusFirst = false;
+
   /// Entrées du panneau à la construction précédente : celle qui remplace
   /// « Favorites » ou « Récentes » disparue s'y calcule.
   var _shown = const <Category>[];
@@ -81,6 +84,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     if (id == guideCategory.id) {
       openGuide(context, current);
     } else {
+      _focusFirst = false;
       setState(() => _selectedId = id);
     }
   }
@@ -140,7 +144,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
       tileKey: (id) => ValueKey('live.categorySheetTile.$id'),
       leading: _categoryIcon,
     );
-    if (id != null && id != current.id && mounted) _select(id, current);
+    if (id != null && id != current.id && mounted) {
+      _select(id, current);
+      _focusFirst = true;
+    }
   }
 
   @override
@@ -203,6 +210,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
       onOpen: _open,
       onRefresh: _refresh,
       focusId: _watched,
+      focusFirst: _focusFirst,
       header: header,
     );
 
