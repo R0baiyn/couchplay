@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppLifecycleState;
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -11,9 +12,16 @@ import '../trusted_roots.dart';
 import 'release_signature.dart';
 
 /// Ce que l'accueil propose au démarrage, une fois devant : une mise à jour
-/// publiée ([Update]) ou une mise à jour en attente que la place retient
-/// ([ShortOfSpace]).
+/// publiée ([Update]), une mise à jour en attente que la place retient
+/// ([ShortOfSpace]), ou celle qui vient de s'installer ([UpdateDone]).
 sealed class StartupOffer {}
+
+/// L'app a changé de version depuis son lancement précédent : « CouchPlay
+/// est à jour : version [version]. » (D-111).
+final class UpdateDone implements StartupOffer {
+  const UpdateDone(this.version);
+  final String version;
+}
 
 /// Une version publiée plus récente que celle de l'app, et le fichier à
 /// télécharger pour cette variante (installée, portable, APK d'une
@@ -182,6 +190,12 @@ abstract interface class Installer {
   /// Installe tout de suite la mise à jour préparée.
   Future<void> installNow();
 
+  /// L'app passe en arrière-plan après « Plus tard » : installe la mise à
+  /// jour préparée sans rien ouvrir (Android 12+, D-111). Rien ailleurs, où
+  /// elle s'installe à la fermeture ([later]). Un échec ou une confirmation
+  /// demandée par Android la laisse en attente.
+  Future<void> installOnLeave();
+
   /// Au démarrage, installe une mise à jour préparée lors d'une session
   /// précédente, si elle est plus récente que [current] : `true` si
   /// l'installation est lancée. [allow] reçoit la taille du fichier en
@@ -212,6 +226,8 @@ final class Updater {
   Updater({
     required this.version,
     required this.installer,
+    this.build = '',
+    this.lastLaunch,
     HttpClientAdapter? adapter,
     List<int>? publicKey,
   }) : _publicKey = publicKey ?? releaseKey,
@@ -246,6 +262,14 @@ final class Updater {
 
   /// Version de l'app en cours.
   final String version;
+
+  /// Numéro de build de l'app en cours : une mise à jour qui ne change que
+  /// lui est dite aussi ([UpdateDone]).
+  final String build;
+
+  /// Version et build du lancement précédent, réécrits à chaque démarrage ;
+  /// `null` : jamais de [UpdateDone].
+  final File? lastLaunch;
 
   final Installer installer;
 
@@ -296,6 +320,40 @@ final class Updater {
           },
         );
 
+  /// « Plus tard » : prépare [update], qui s'installera au prochain passage
+  /// en arrière-plan ([onLifecycle], [Installer.installOnLeave]) ; aussitôt
+  /// si l'app y est déjà.
+  Future<void> later(Update update) async {
+    await prepare(update);
+    _installOnLeave = true;
+    if (_away) await _leave();
+  }
+
+  /// Une mise à jour remise à plus tard attend le départ de l'app.
+  var _installOnLeave = false;
+
+  /// L'app est en arrière-plan (caché ou en pause).
+  var _away = false;
+
+  /// Suit le cycle de vie de l'app : caché ou en pause (Accueil, apps
+  /// récentes, autre app), la mise à jour remise à plus tard s'installe,
+  /// une seule fois. `inactive` seul (volet des notifications) ne compte pas.
+  Future<void> onLifecycle(AppLifecycleState state) async {
+    _away =
+        state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
+    if (_away) await _leave();
+  }
+
+  Future<void> _leave() async {
+    if (!_installOnLeave) return;
+    _installOnLeave = false;
+    try {
+      await installer.installOnLeave();
+    } on Exception catch (e) {
+      log('Mise à jour en quittant', error: '${e.runtimeType}: $e');
+    }
+  }
+
   /// Prépare [update] si ce n'est pas fait, puis l'installe tout de suite.
   Future<void> installNow(Update update) async {
     await prepare(update);
@@ -313,8 +371,12 @@ final class Updater {
   /// Au démarrage : une mise à jour remise à plus tard s'installe d'abord
   /// ([Installer.installPending]) et rien n'est proposé ; trop peu de place,
   /// elle attend l'accord de l'utilisateur ([ShortOfSpace]), sans vérifier
-  /// s'il y en a une autre. Sinon, la mise à jour publiée ([check]).
+  /// s'il y en a une autre. Dès Android 12, elle ne s'installe pas d'ici :
+  /// [check] la propose de nouveau. Juste après une mise à jour, elle est
+  /// dite ([UpdateDone]), sans vérifier : une boîte à la fois. Sinon, la
+  /// mise à jour publiée ([check]).
   Future<StartupOffer?> startup() async {
+    final done = await _launched();
     ShortOfSpace? held;
     final started = await installer.installPending(
       version,
@@ -328,7 +390,31 @@ final class Updater {
       },
     );
     if (started) return null;
-    return held ?? await check();
+    return held ?? done ?? await check();
+  }
+
+  /// Note la version lancée dans [lastLaunch] ; [UpdateDone] si elle a
+  /// changé. Rien au 1er lancement (fichier absent ou vide) : une 1re
+  /// installation n'est pas une mise à jour.
+  Future<UpdateDone?> _launched() async {
+    final file = lastLaunch;
+    if (file == null) return null;
+    final current = '$version+$build';
+    String last;
+    try {
+      last = (await file.readAsString()).trim();
+    } on FileSystemException {
+      last = '';
+    }
+    if (last == current) return null;
+    try {
+      await file.writeAsString(current);
+    } on FileSystemException catch (e) {
+      // Sans note, le message reviendrait à chaque lancement : pas de message.
+      log('Version lancée non notée', error: e.osError?.message ?? '');
+      return null;
+    }
+    return last.isEmpty ? null : UpdateDone(version);
   }
 
   Future<void> _prepare(Update update) async {

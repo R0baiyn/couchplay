@@ -62,6 +62,12 @@ final class _FakeInstaller implements Installer {
     if (fails) throw PlatformException(code: 'install');
   }
 
+  /// Nombre d'appels à [installOnLeave].
+  var leaves = 0;
+
+  @override
+  Future<void> installOnLeave() async => leaves++;
+
   @override
   Future<bool> installPending(
     String current, {
@@ -280,6 +286,26 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('« Plus tard » : installée au passage en arrière-plan', (
+    tester,
+  ) async {
+    final (updater, installer) = await open(tester);
+    await tester.tap(find.byKey(const ValueKey('update.later')));
+    await waitFor(tester, () => installer.prepares > 0);
+    await updater.onLifecycle(AppLifecycleState.hidden);
+    expect(installer.leaves, 1);
+  });
+
+  testWidgets('« Mettre à jour » : rien de plus au passage en arrière-plan', (
+    tester,
+  ) async {
+    final (updater, installer) = await open(tester);
+    await tester.tap(find.byKey(const ValueKey('update.install')));
+    await waitFor(tester, () => installer.installs > 0);
+    await updater.onLifecycle(AppLifecycleState.hidden);
+    expect(installer.leaves, 0);
   });
 
   testWidgets('« Plus tard » puis échec du téléchargement : dit', (

@@ -72,7 +72,14 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     ref.listenManual(startupUpdateProvider, (_, next) {
       if (next.value case final update?) setState(() => _update = update);
     });
+    // « Plus tard » s'installe quand l'app passe en arrière-plan (D-111).
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) =>
+          unawaited(ref.read(updaterProvider)?.onLifecycle(state)),
+    );
   }
+
+  late final AppLifecycleListener _lifecycle;
 
   /// Mise à jour trouvée au démarrage, pas encore proposée : elle attend que
   /// l'accueil soit devant, jamais par-dessus le lecteur ou une fiche.
@@ -90,6 +97,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           showUpdateDialog(context, updater, update);
         case final ShortOfSpace short:
           showHeldUpdateDialog(context, updater, short);
+        case final UpdateDone done:
+          showUpdateDoneDialog(context, done);
       }
     });
   }
@@ -97,6 +106,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _lifecycle.dispose();
     _exitArmed?.cancel();
     _searchField.dispose();
     _zones.dispose();

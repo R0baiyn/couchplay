@@ -87,6 +87,8 @@ class MainActivity : FlutterActivity() {
         // - prepareSession (id gardé ou null) → id ; commitSession (id) :
         //   mise à jour sans confirmation, Android 12+ (SelfUpdate.kt). Le
         //   statut revient vers Dart par sessionStatus({id, status}).
+        //   commitSessionQuietly (id) : de même quand l'app part en
+        //   arrière-plan, sans jamais ouvrir l'écran d'Android.
         // - abandonSessions : abandonne toutes les sessions de l'app.
         updateChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "couchplay/update")
             .apply {
@@ -99,7 +101,8 @@ class MainActivity : FlutterActivity() {
                             mapOf("sdk" to Build.VERSION.SDK_INT, "installer" to installSource()),
                         )
                         "prepareSession" -> prepareSession(call.arguments as? Int, result)
-                        "commitSession" -> commitSession(call.arguments as? Int, result)
+                        "commitSession" -> commitSession(call.arguments as? Int, false, result)
+                        "commitSessionQuietly" -> commitSession(call.arguments as? Int, true, result)
                         "abandonSessions" -> {
                             // Toutes les sessions de l'app : leur copie de l'APK.
                             val installer = packageManager.packageInstaller
@@ -192,10 +195,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun commitSession(id: Int?, result: MethodChannel.Result) = when {
+    private fun commitSession(id: Int?, quiet: Boolean, result: MethodChannel.Result) = when {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> result.error("session", "Android < 12", null)
         id == null -> result.error("session", "id manquant", null)
-        else -> SelfUpdate(this).commit(id, result)
+        else -> SelfUpdate(this).commit(id, quiet, result)
     }
 
     /// Paquet qui a installé l'app, sinon celui qui l'a demandé

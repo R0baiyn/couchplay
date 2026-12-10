@@ -115,6 +115,10 @@ final class WindowsInstaller implements Installer {
     _exit(0);
   }
 
+  /// Rien : le script attend déjà la fermeture de l'app.
+  @override
+  Future<void> installOnLeave() async {}
+
   /// Rien à faire : le script d'une session précédente a déjà installé la
   /// mise à jour à sa fermeture. Un fichier resté dans [workDir] (préparé
   /// par une version qui ne vérifiait pas la signature, ou script

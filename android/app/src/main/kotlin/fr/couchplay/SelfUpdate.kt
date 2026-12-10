@@ -72,12 +72,14 @@ internal class SelfUpdate(private val context: Context) {
 
     /// Valide la session [id] : Android installe, puis tue l'app. Le statut
     /// arrive à [UpdateStatusReceiver] par un PendingIntent explicite (vers
-    /// ce récepteur seul) et mutable (Android y écrit le statut).
-    fun commit(id: Int, result: MethodChannel.Result) {
+    /// ce récepteur seul) et mutable (Android y écrit le statut). [quiet] :
+    /// l'app part en arrière-plan, l'écran d'Android ne s'ouvre jamais.
+    fun commit(id: Int, quiet: Boolean, result: MethodChannel.Result) {
         val status = PendingIntent.getBroadcast(
             context,
             id,
-            Intent(context, UpdateStatusReceiver::class.java),
+            Intent(context, UpdateStatusReceiver::class.java)
+                .putExtra(UpdateStatusReceiver.EXTRA_QUIET, quiet),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
         )
         try {
@@ -94,14 +96,21 @@ internal class SelfUpdate(private val context: Context) {
 
 /// Statut d'une session validée, envoyé par Android seul : le récepteur
 /// n'est pas exporté. Confirmation demandée → l'écran d'Android, ouvert
-/// tant que l'app est au premier plan. Le statut part vers Dart
-/// (`sessionStatus`), qui choisit le repli ; sans moteur, au journal
+/// tant que l'app est au premier plan, jamais pour une session validée en
+/// quittant ([EXTRA_QUIET]) : elle reste en attente. Le statut part vers
+/// Dart (`sessionStatus`), qui choisit le repli ; sans moteur, au journal
 /// d'Android seulement.
 class UpdateStatusReceiver : BroadcastReceiver() {
+    companion object {
+        const val EXTRA_QUIET = "fr.couchplay.update.QUIET"
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
         var status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION &&
+            !intent.getBooleanExtra(EXTRA_QUIET, false)
+        ) {
             val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
             } else {

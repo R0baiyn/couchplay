@@ -85,7 +85,14 @@ Future<void> main() async {
     phone: phone,
     updater: installer == null
         ? null
-        : Updater(version: package.version, installer: installer),
+        : Updater(
+            version: package.version,
+            build: package.buildNumber,
+            lastLaunch: File(
+              '${support.path}${Platform.pathSeparator}last-version',
+            ),
+            installer: installer,
+          ),
   );
 }
 

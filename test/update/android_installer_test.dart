@@ -270,17 +270,74 @@ void main() {
       expect(calls, isEmpty);
     });
 
+    // D-111 remplace D-109 : au démarrage, plus d'installateur ouvert de
+    // lui-même ; la vérification qui suit propose de nouveau le dialogue.
     test(
-      "au démarrage (API 31) : sessions abandonnées, puis l'installateur",
+      'au démarrage (API 31), en attente : rien ouvert, tout gardé',
       () async {
         File('${dir.path}/version').writeAsStringSync('9.9.9');
         session().writeAsStringSync('7');
-        expect(await installer().installPending('1.0.0'), isTrue);
-        // Sinon la copie de l'APK dans la session reste en plus (D-059).
-        expect(calls, ['abandonSessions(null)', 'install(null)']);
-        expect(session().existsSync(), isFalse);
+        expect(await installer().installPending('1.0.0'), isFalse);
+        expect(calls, isEmpty);
+        expect(session().readAsStringSync(), '7');
+        expect(File('${dir.path}/couchplay.apk').existsSync(), isTrue);
       },
     );
+
+    test("au démarrage (API 30), en attente : l'installateur", () async {
+      File('${dir.path}/version').writeAsStringSync('9.9.9');
+      expect(await installer(sdk: 30).installPending('1.0.0'), isTrue);
+      expect(calls, ['install(null)']);
+    });
+
+    test('en quittant : session gardée validée sans écran', () async {
+      session().writeAsStringSync('7');
+      await installer().installOnLeave();
+      expect(calls, ['prepareSession(7)', 'commitSessionQuietly(7)']);
+      expect(session().existsSync(), isFalse, reason: 'validée une fois');
+      await flushJournal();
+      expect(journal.readAsStringSync(), contains('session 7 validée'));
+    });
+
+    test(
+      'en quittant, confirmation demandée : rien ouvert, mise à jour gardée',
+      () async {
+        File('${dir.path}/version').writeAsStringSync('9.9.9');
+        await installer().installOnLeave();
+        calls.clear();
+        await status(7, -1); // STATUS_PENDING_USER_ACTION
+        await status(7, 1); // STATUS_FAILURE
+        expect(calls, isEmpty);
+        expect(File('${dir.path}/couchplay.apk').existsSync(), isTrue);
+        expect(File('${dir.path}/version').existsSync(), isTrue);
+      },
+    );
+
+    test('en quittant, session refusée : rien ouvert', () async {
+      failing.add('prepareSession');
+      await installer().installOnLeave();
+      expect(calls, ['prepareSession(null)']);
+    });
+
+    test('en quittant, avant Android 12 (API 30) : rien', () async {
+      session().writeAsStringSync('7');
+      await installer(sdk: 30).installOnLeave();
+      expect(calls, isEmpty);
+    });
+
+    test("« Mettre à jour » après un départ : le repli revient", () async {
+      final subject = installer();
+      await subject.installOnLeave();
+      await subject.installNow();
+      calls.clear();
+      await status(7, 1); // STATUS_FAILURE
+      expect(calls, ['install(null)']);
+    });
+
+    test('« Plus tard » : en quittant dès Android 12', () {
+      expect(installer().later, 'en quittant CouchPlay');
+      expect(installer(sdk: 30).later, 'au prochain démarrage de CouchPlay');
+    });
 
     test(
       'au démarrage (API 31), déjà installée : sessions abandonnées',

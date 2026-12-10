@@ -12,7 +12,8 @@ import 'updater.dart';
 /// que [Installer.closingNotice] dit avant et après, ou ouvre son
 /// installateur) ;
 /// « Plus tard » la télécharge en fond, et elle s'installe à la fermeture
-/// (Windows) ou au prochain démarrage (Android). Sous Linux, rien ne se
+/// (Windows), en quittant l'app (Android 12+, [Updater.later]) ou au
+/// prochain démarrage (Android plus ancien). Sous Linux, rien ne se
 /// télécharge : « Ouvrir la page » ouvre la release dans le navigateur.
 /// Trop peu de place (Android) : « Mettre à jour » prévient par
 /// [confirmSpace] avant tout téléchargement ; « Plus tard » ou fermer la
@@ -78,7 +79,7 @@ Future<void> showUpdateDialog(
     // on peut fermer l'app sans perdre le téléchargement.
     unawaited(
       updater
-          .prepare(update)
+          .later(update)
           .then<void>(
             (_) => messenger.showSnackBar(
               SnackBar(
@@ -212,6 +213,23 @@ Future<void> showHeldUpdateDialog(
     messenger.showSnackBar(const SnackBar(content: Text(_impossible)));
   }
 }
+
+/// Au lancement qui suit une mise à jour ([UpdateDone]), une fois.
+Future<void> showUpdateDoneDialog(BuildContext context, UpdateDone done) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text('CouchPlay est à jour : version ${done.version}.'),
+        actions: [
+          FilledButton(
+            key: const ValueKey('update.done'),
+            autofocus: true,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
 
 /// Tout échec de la mise à jour, signature refusée comprise.
 const _impossible = "Mise à jour impossible pour l'instant.";

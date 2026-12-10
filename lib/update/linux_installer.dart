@@ -45,6 +45,9 @@ final class LinuxInstaller implements Installer {
       throw UnsupportedError('Pas d\'installation sous Linux');
 
   @override
+  Future<void> installOnLeave() async {}
+
+  @override
   Future<bool> installPending(
     String current, {
     Future<bool> Function(int size)? allow,

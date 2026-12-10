@@ -80,6 +80,9 @@ final class _FakeInstaller implements Installer {
   Future<void> installNow() async => installs++;
 
   @override
+  Future<void> installOnLeave() async {}
+
+  @override
   Future<bool> installPending(
     String current, {
     Future<bool> Function(int size)? allow,

@@ -35,10 +35,13 @@ String? androidAssetSuffixFor(List<String> supported64BitAbis, Abi current) =>
 /// la session échoue, l'installateur du système s'ouvre sur l'APK et
 /// demande une confirmation.
 ///
-/// Remise à plus tard, la mise à jour reste dans [workDir] avec sa version :
-/// au démarrage suivant, l'installateur s'ouvre de lui-même, sauf si la
-/// place manque : il attend alors l'accord de l'utilisateur. Refusée, elle
-/// revient au démarrage d'après. Une fois installée, le dossier est vidé.
+/// Remise à plus tard, la mise à jour reste dans [workDir] avec sa version.
+/// Dès Android 12, la session est validée quand l'app passe en arrière-plan
+/// ([installOnLeave]) ; si elle attend encore au démarrage suivant, le
+/// dialogue la propose de nouveau (D-111). Sous Android 12, au démarrage
+/// suivant, l'installateur s'ouvre de lui-même, sauf si la place manque : il
+/// attend alors l'accord de l'utilisateur. Refusée, elle revient au
+/// démarrage d'après. Une fois installée, le dossier est vidé.
 final class AndroidInstaller implements Installer {
   AndroidInstaller({
     required this.assetSuffix,
@@ -115,7 +118,9 @@ final class AndroidInstaller implements Installer {
   final Directory workDir;
 
   @override
-  String get later => 'au prochain démarrage de CouchPlay';
+  String get later => _selfUpdate
+      ? 'en quittant CouchPlay'
+      : 'au prochain démarrage de CouchPlay';
 
   @override
   String? get closingNotice => _selfUpdate
@@ -196,11 +201,16 @@ final class AndroidInstaller implements Installer {
   /// Dès Android 12, la session est validée : Android installe sans rien
   /// demander et ferme l'app ; son statut arrive à [_onStatus]. Session
   /// impossible : l'installateur du système.
+  /// Validée en quittant ([installOnLeave]) : aucun écran ni repli ne
+  /// s'ouvre sur l'app partie.
+  var _quiet = false;
+
   @override
   Future<void> installNow() async {
     if (_selfUpdate) {
       try {
         final id = await _prepareSession();
+        _quiet = false;
         _channel.setMethodCallHandler(_onStatus);
         await _channel.invokeMethod<void>('commitSession', id);
         await _forgetSession();
@@ -217,16 +227,37 @@ final class AndroidInstaller implements Installer {
     await _openInstaller();
   }
 
+  /// La session prête est validée sans rien ouvrir (`commitSessionQuietly` :
+  /// `MainActivity.kt` n'ouvre pas l'écran d'Android) : Android installe puis
+  /// tue l'app partie. Confirmation demandée ou échec : rien, la mise à jour
+  /// attend le démarrage suivant dans [workDir].
+  @override
+  Future<void> installOnLeave() async {
+    if (!_selfUpdate) return;
+    try {
+      final id = await _prepareSession();
+      _quiet = true;
+      _channel.setMethodCallHandler(_onStatus);
+      await _channel.invokeMethod<void>('commitSessionQuietly', id);
+      await _forgetSession();
+      log('Mise à jour : session $id validée en quittant');
+    } on PlatformException catch (e) {
+      log('Mise à jour : session impossible en quittant', error: e.code);
+      await _forgetSession();
+    }
+  }
+
   /// Statut d'une session validée (`sessionStatus` de `MainActivity.kt`).
-  /// Confirmation demandée (-1) : l'écran d'Android est déjà ouvert ;
-  /// réussite (0) : Android ferme l'app ; annulée sur cet écran : rien.
-  /// Tout autre échec : l'installateur du système.
+  /// Confirmation demandée (-1) : l'écran d'Android est déjà ouvert (sauf
+  /// en quittant) ; réussite (0) : Android ferme l'app ; annulée sur cet
+  /// écran : rien. Tout autre échec : l'installateur du système, sauf en
+  /// quittant.
   Future<void> _onStatus(MethodCall call) async {
     if (call.method != 'sessionStatus') return;
     final args = call.arguments as Map<Object?, Object?>;
     final status = args['status'];
     log('Mise à jour : session ${args['id']} : statut $status');
-    if (status is int && status > 0 && status != _aborted) {
+    if (!_quiet && status is int && status > 0 && status != _aborted) {
       await _openInstaller();
     }
   }
@@ -274,12 +305,12 @@ final class AndroidInstaller implements Installer {
       await workDir.delete(recursive: true);
       return false;
     }
+    // Dès Android 12, rien d'ici : la vérification qui suit propose de
+    // nouveau le dialogue (D-111), sa session gardée.
+    if (_selfUpdate) return false;
     // Retenue (place insuffisante) : elle reste là pour plus tard.
     if (allow != null && !await allow(await _apk.length())) return false;
     try {
-      // Au démarrage, toujours l'installateur du système : une session
-      // fermerait l'app à peine ouverte (S097 change ce démarrage).
-      await _abandonSessions();
       await _openInstaller();
     } on PlatformException {
       // Installation impossible (APK refusé, aucun installateur) : place

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show AppLifecycleState;
 
 import 'package:couchplay/logging.dart';
 import 'package:couchplay/update/android_installer.dart';
@@ -79,6 +80,12 @@ final class _FakeInstaller implements Installer {
 
   @override
   Future<void> installNow() async => installs++;
+
+  /// Nombre d'appels à [installOnLeave].
+  var leaves = 0;
+
+  @override
+  Future<void> installOnLeave() async => leaves++;
 
   @override
   Future<bool> installPending(
@@ -514,6 +521,201 @@ void main() {
     });
   });
 
+  // D-111 : « Plus tard » installe au passage en arrière-plan (Android 12+ ;
+  // ailleurs, `installOnLeave` ne fait rien).
+  group('« Plus tard » : installée en quittant', () {
+    late Directory work;
+    setUp(() => work = Directory.systemTemp.createTempSync('couchplay-test'));
+    tearDown(() => work.deleteSync(recursive: true));
+
+    final update = Update(
+      version: '0.1.1',
+      notes: '',
+      asset: Uri.parse('https://github.com/R0baiyn/couchplay/x.zip'),
+      size: 3,
+    );
+
+    late _FakeInstaller installer;
+
+    Updater updater() => Updater(
+      version: '0.1.0',
+      installer: installer = _FakeInstaller(
+        Directory('${work.path}${Platform.pathSeparator}update'),
+      ),
+      adapter: FakeAdapter.replying('abc'),
+    );
+
+    Future<void> states(Updater updater, List<AppLifecycleState> states) async {
+      for (final state in states) {
+        await updater.onLifecycle(state);
+      }
+    }
+
+    test('« Plus tard » puis arrière-plan : une seule validation', () async {
+      final subject = updater();
+      await subject.later(update);
+      expect(installer.leaves, 0, reason: 'app encore devant');
+      // Accueil, puis retour et écran des apps récentes : un seul `commit`.
+      await states(subject, const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]);
+      expect(installer.leaves, 1);
+    });
+
+    test('volet des notifications (inactive seul) : rien', () async {
+      final subject = updater();
+      await subject.later(update);
+      await states(subject, const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      expect(installer.leaves, 0);
+    });
+
+    test('sans « Plus tard » : rien en quittant', () async {
+      final subject = updater();
+      // « Mettre à jour » prépare aussi, sans rien remettre à plus tard.
+      await subject.prepare(update);
+      await states(subject, const [
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]);
+      expect(installer.leaves, 0);
+    });
+
+    test(
+      'déjà en arrière-plan à la fin du téléchargement : aussitôt',
+      () async {
+        final subject = updater();
+        await states(subject, const [AppLifecycleState.hidden]);
+        await subject.later(update);
+        expect(installer.leaves, 1);
+      },
+    );
+
+    test('revenue devant avant la fin : au départ suivant', () async {
+      final subject = updater();
+      await states(subject, const [
+        AppLifecycleState.paused,
+        AppLifecycleState.resumed,
+      ]);
+      await subject.later(update);
+      expect(installer.leaves, 0);
+      await states(subject, const [AppLifecycleState.paused]);
+      expect(installer.leaves, 1);
+    });
+
+    test('téléchargement en échec : rien en quittant', () async {
+      final subject = Updater(
+        version: '0.1.0',
+        installer: installer = _FakeInstaller(work),
+        adapter: FakeAdapter.replying('', status: 404),
+      );
+      await expectLater(subject.later(update), throwsA(anything));
+      await states(subject, const [AppLifecycleState.paused]);
+      expect(installer.leaves, 0);
+    });
+  });
+
+  // D-111 : « CouchPlay est à jour : version X. » au lancement qui suit une
+  // mise à jour, d'après la version notée au lancement précédent.
+  group('« Mise à jour faite »', () {
+    late Directory work;
+    late File marker;
+    setUp(() {
+      work = Directory.systemTemp.createTempSync('couchplay-lancement');
+      marker = File('${work.path}${Platform.pathSeparator}last-version');
+    });
+    tearDown(() => work.deleteSync(recursive: true));
+
+    Future<StartupOffer?> start(
+      String version,
+      String build, {
+      Installer? installer,
+      FakeAdapter? adapter,
+    }) => Updater(
+      version: version,
+      build: build,
+      lastLaunch: marker,
+      installer: installer ?? _FakeInstaller(work),
+      adapter: adapter ?? FakeAdapter.replying('{}'),
+    ).startup();
+
+    test('1re installation : rien, la version est notée', () async {
+      expect(await start('0.1.0', '5'), isNull);
+      expect(marker.readAsStringSync(), '0.1.0+5');
+    });
+
+    test('après une mise à jour : dit une seule fois, sans vérifier', () async {
+      marker.writeAsStringSync('0.1.0+4');
+      final adapter = FakeAdapter.replying('{}');
+      final offer = await start('0.1.1', '5', adapter: adapter);
+      expect(offer, isA<UpdateDone>());
+      expect((offer! as UpdateDone).version, '0.1.1');
+      expect(adapter.calls, 0, reason: 'une boîte à la fois');
+      expect(await start('0.1.1', '5'), isNull);
+    });
+
+    test('même version : rien', () async {
+      marker.writeAsStringSync('0.1.1+5');
+      expect(await start('0.1.1', '5'), isNull);
+    });
+
+    test('seul le build change (candidat 1.5.1+23 → +24) : dit', () async {
+      marker.writeAsStringSync('0.1.1+4');
+      expect(await start('0.1.1', '5'), isA<UpdateDone>());
+    });
+
+    test('marqueur vide (écriture coupée) : comme une 1re fois', () async {
+      marker.writeAsStringSync('');
+      expect(await start('0.1.1', '5'), isNull);
+      expect(marker.readAsStringSync(), '0.1.1+5');
+    });
+
+    test('Windows : dit après la relance', () async {
+      marker.writeAsStringSync('0.1.0+4');
+      final app = Directory('${work.path}${Platform.pathSeparator}app')
+        ..createSync();
+      final offer = await start(
+        '0.1.1',
+        '5',
+        installer: WindowsInstaller(
+          portable: false,
+          appDir: app,
+          workDir: Directory('${work.path}${Platform.pathSeparator}maj'),
+        ),
+      );
+      expect(offer, isA<UpdateDone>());
+    });
+
+    test('Android : dit, et le dossier de la mise à jour est vidé', () async {
+      const channel = MethodChannel('couchplay/update');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final apk = Directory('${work.path}${Platform.pathSeparator}update')
+        ..createSync();
+      File('${apk.path}/version').writeAsStringSync('0.1.1');
+      File('${apk.path}/couchplay.apk').writeAsStringSync('apk');
+      marker.writeAsStringSync('0.1.0+4');
+      final offer = await start(
+        '0.1.1',
+        '5',
+        installer: AndroidInstaller(assetSuffix: '', workDir: apk, sdk: 31),
+      );
+      expect(offer, isA<UpdateDone>());
+      expect(apk.existsSync(), isFalse);
+    });
+  });
+
   group('prepare signé (Windows)', () {
     late Directory work;
     late Directory updateDir;
@@ -897,6 +1099,55 @@ void main() {
       );
       expect(await startup(updater), isNull);
       expect(installer.installs, 1);
+    });
+
+    test('Android 12+, en attente : de nouveau proposée, rien installé', () async {
+      const channel = MethodChannel('couchplay/update');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final work = Directory.systemTemp.createTempSync('couchplay-apk');
+      addTearDown(() => work.deleteSync(recursive: true));
+      File('${work.path}/version').writeAsStringSync('0.1.1');
+      File('${work.path}/couchplay.apk').writeAsStringSync('apk');
+      final updater = Updater(
+        version: '0.1.0',
+        installer: AndroidInstaller(
+          assetSuffix: '-android-arm64.apk',
+          workDir: work,
+          sdk: 31,
+        ),
+        adapter: FakeAdapter(
+          (_) async => ResponseBody.fromString(
+            jsonEncode({
+              'tag_name': 'v0.1.1',
+              'assets': [
+                {
+                  'name': 'couchplay-0.1.1-android-arm64.apk',
+                  'browser_download_url':
+                      'https://github.com/R0baiyn/couchplay/releases/download/'
+                      'v0.1.1/couchplay-0.1.1-android-arm64.apk',
+                  'size': 3,
+                },
+              ],
+            }),
+            200,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+            },
+          ),
+        ),
+      );
+      final offer = await startup(updater);
+      expect(offer, isA<Update>());
+      expect((offer! as Update).version, '0.1.1');
+      expect(calls, isNot(contains('install')));
+      expect(calls, isNot(contains('abandonSessions')));
     });
 
     test(
