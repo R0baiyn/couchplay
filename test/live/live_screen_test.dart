@@ -503,6 +503,8 @@ void main() {
       expect(library(tester).isChannelFavorite(id), isFalse);
       expect(find.textContaining('retirée des favorites'), findsOneWidget);
       expect(opened(), isEmpty);
+      // Les deux écritures de la bibliothèque finies avant le tearDown.
+      await settle(tester);
     });
 
     testWidgets('flux démarré : en tête des récentes, au zapping aussi ; cœur '
