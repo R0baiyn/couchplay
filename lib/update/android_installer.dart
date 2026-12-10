@@ -300,17 +300,31 @@ final class AndroidInstaller implements Installer {
     }
   }
 
+  /// Version de l'APK vérifié dans [workDir], `null` sans lui.
+  Future<String?> _preparedVersion() async {
+    try {
+      return await _version.readAsString();
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// Même version, APK entier : la session sera reprise par [prepared].
+  @override
+  Future<bool> ready(Update update) async =>
+      await _preparedVersion() == update.version &&
+      await _apk.exists() &&
+      await _apk.length() == update.size;
+
   @override
   Future<bool> installPending(
     String current, {
     Future<bool> Function(int size)? allow,
   }) async {
-    final String version;
-    try {
-      version = await _version.readAsString();
-    } on FileSystemException {
-      return false;
-    }
+    // Armée avant un plantage : seul un nouveau « Plus tard » réarme.
+    await _delete(_leave);
+    final version = await _preparedVersion();
+    if (version == null) return false;
     if (!isNewer(version, current) || !await _apk.exists()) {
       // Déjà installée, ou effacée avec le cache par Android : place nette.
       await _abandonSessions();

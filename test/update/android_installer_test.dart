@@ -359,6 +359,16 @@ void main() {
       expect(leave().existsSync(), isFalse);
     });
 
+    // Un marqueur resté d'un plantage n'arme jamais sans nouveau « Plus
+    // tard » (D-118).
+    test('au démarrage, en attente : désarmée', () async {
+      File('${dir.path}/version').writeAsStringSync('9.9.9');
+      leave().writeAsStringSync('7');
+      expect(await installer().installPending('1.0.0'), isFalse);
+      expect(leave().existsSync(), isFalse);
+      expect(File('${dir.path}/couchplay.apk').existsSync(), isTrue);
+    });
+
     test('au démarrage, sessions abandonnées : désarmée', () async {
       File('${dir.path}/version').writeAsStringSync('1.0.0');
       leave().writeAsStringSync('7');

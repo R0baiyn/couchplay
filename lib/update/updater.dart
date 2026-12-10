@@ -207,6 +207,10 @@ abstract interface class Installer {
   /// Octets libres là où la mise à jour se télécharge et s'installe, `null`
   /// quand la plateforme n'en dit rien.
   Future<int?> freeSpace();
+
+  /// Le fichier de [update] est déjà là, vérifié (une mise à jour en
+  /// attente) : [Updater.prepare] ne le retélécharge pas.
+  Future<bool> ready(Update update);
 }
 
 /// Le fichier téléchargé n'est pas dans la liste signée de sa release, ou
@@ -337,7 +341,7 @@ final class Updater {
   Future<ShortOfSpace?> shortfall(Update update) async => spaceShortfall(
     await installer.freeSpace(),
     update.size,
-    downloaded: false,
+    downloaded: await installer.ready(update),
   );
 
   /// Au démarrage : une mise à jour remise à plus tard s'installe d'abord
@@ -391,11 +395,17 @@ final class Updater {
 
   Future<void> _prepare(Update update) async {
     final workDir = installer.workDir;
-    if (await workDir.exists()) await workDir.delete(recursive: true);
-    await workDir.create(recursive: true);
     File file(String name) =>
         File('${workDir.path}${Platform.pathSeparator}$name');
     final package = file(installer.packageName);
+    if (await installer.ready(update)) {
+      // En attente d'un démarrage précédent : seulement re-préparée.
+      await installer.prepared(update, package, null);
+      log('Mise à jour ${update.version} prête, déjà téléchargée');
+      return;
+    }
+    if (await workDir.exists()) await workDir.delete(recursive: true);
+    await workDir.create(recursive: true);
     String? sha256;
     if (!installer.signed) {
       await _download(update.asset, package, update.size);

@@ -96,6 +96,9 @@ final class _FakeInstaller implements Installer {
 
   @override
   Future<int?> freeSpace() async => null;
+
+  @override
+  Future<bool> ready(Update update) async => false;
 }
 
 /// La fausse release : `releases/latest`, puis la liste, sa signature par

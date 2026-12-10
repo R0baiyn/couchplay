@@ -55,4 +55,7 @@ final class LinuxInstaller implements Installer {
 
   @override
   Future<int?> freeSpace() async => null;
+
+  @override
+  Future<bool> ready(Update update) async => false;
 }

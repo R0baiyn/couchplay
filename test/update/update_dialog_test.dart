@@ -76,6 +76,9 @@ final class _FakeInstaller implements Installer {
 
   @override
   Future<int?> freeSpace() async => free;
+
+  @override
+  Future<bool> ready(Update update) async => false;
 }
 
 /// Message de tout échec de la mise à jour (Q-29).

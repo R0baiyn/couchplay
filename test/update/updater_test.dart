@@ -102,6 +102,9 @@ final class _FakeInstaller implements Installer {
 
   @override
   Future<int?> freeSpace() async => free;
+
+  @override
+  Future<bool> ready(Update update) async => false;
 }
 
 void main() {
@@ -562,6 +565,103 @@ void main() {
       final subject = updater(adapter: FakeAdapter.replying('', status: 404));
       await expectLater(subject.later(update), throwsA(anything));
       expect(installer.leaves, 0);
+    });
+  });
+
+  // Démarrage sur Android 12+ avec une mise à jour en attente : le dialogue
+  // revient (D-111) ; son APK, déjà là, n'est pas retéléchargé.
+  group('Android 12+ : déjà téléchargée', () {
+    const channel = MethodChannel('couchplay/update');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late Directory work;
+    late List<String> calls;
+
+    /// Place libre annoncée par le canal : assez pour installer un APK déjà
+    /// là, pas pour en télécharger un 2e.
+    const free = 1048576000 + 4;
+
+    setUp(() {
+      work = Directory.systemTemp.createTempSync('couchplay-apk');
+      File('${work.path}/version').writeAsStringSync('0.1.1');
+      File('${work.path}/couchplay.apk').writeAsStringSync('apk');
+      File('${work.path}/session').writeAsStringSync('7');
+      calls = [];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add('${call.method}(${call.arguments})');
+        return switch (call.method) {
+          'prepareSession' => 7,
+          'freeSpace' => free,
+          _ => null,
+        };
+      });
+    });
+    tearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      channel.setMethodCallHandler(null);
+      if (work.existsSync()) work.deleteSync(recursive: true);
+    });
+
+    Update update({int size = 3}) => Update(
+      version: '0.1.1',
+      notes: '',
+      asset: Uri.parse('https://github.com/R0baiyn/couchplay/x.apk'),
+      size: size,
+    );
+
+    (Updater, FakeAdapter) updater() {
+      final adapter = FakeAdapter.replying('new');
+      return (
+        Updater(
+          version: '0.1.0',
+          installer: AndroidInstaller(
+            assetSuffix: '-android-arm64.apk',
+            workDir: work,
+            sdk: 31,
+          ),
+          adapter: adapter,
+        ),
+        adapter,
+      );
+    }
+
+    test(
+      '« Plus tard » : rien retéléchargé, session reprise et armée',
+      () async {
+        final (subject, adapter) = updater();
+        await subject.later(update());
+        expect(adapter.calls, 0);
+        expect(File('${work.path}/couchplay.apk').readAsStringSync(), 'apk');
+        expect(calls, [
+          'prepareSession(7)',
+          'prepareSession(7)',
+          'armSession(null)',
+        ]);
+        expect(File('${work.path}/leave').readAsStringSync(), '7');
+      },
+    );
+
+    test('« Mettre à jour » : rien retéléchargé, session validée', () async {
+      final (subject, adapter) = updater();
+      await subject.installNow(update());
+      expect(adapter.calls, 0);
+      expect(calls, contains('commitSession(7)'));
+    });
+
+    test("place : l'APK déjà là compte une fois", () async {
+      final (subject, _) = updater();
+      expect(await subject.shortfall(update()), isNull);
+      // 2 × APK si rien n'est là : trop peu de place.
+      File('${work.path}/couchplay.apk').deleteSync();
+      expect(await subject.shortfall(update()), isA<ShortOfSpace>());
+    });
+
+    test('APK incomplet : retéléchargé', () async {
+      File('${work.path}/couchplay.apk').writeAsStringSync('ap');
+      final (subject, adapter) = updater();
+      await subject.later(update());
+      expect(adapter.calls, 1);
+      expect(File('${work.path}/couchplay.apk').readAsStringSync(), 'new');
     });
   });
 

@@ -132,6 +132,11 @@ final class WindowsInstaller implements Installer {
 
   @override
   Future<int?> freeSpace() async => null;
+
+  /// Jamais : le script lance le paquet en silencieux, il est toujours
+  /// retéléchargé et revérifié.
+  @override
+  Future<bool> ready(Update update) async => false;
 }
 
 /// Script d'installation, en `.cmd`, sans dépendre de la politique
