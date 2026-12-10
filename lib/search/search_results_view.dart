@@ -11,7 +11,7 @@ import '../live/live_player_screen.dart';
 import 'search_index.dart';
 
 /// Puces « Tout / Films / Séries / TV », en haut des résultats.
-class SearchFilterBar extends StatelessWidget {
+class SearchFilterBar extends StatefulWidget {
   const SearchFilterBar({
     super.key,
     required this.selected,
@@ -22,30 +22,53 @@ class SearchFilterBar extends StatelessWidget {
   final ValueChanged<SearchFilter> onSelected;
 
   @override
+  State<SearchFilterBar> createState() => _SearchFilterBarState();
+}
+
+class _SearchFilterBarState extends State<SearchFilterBar> {
+  /// Un nœud par puce : ↓ depuis le champ vise celui de la puce choisie.
+  final _nodes = {
+    for (final filter in SearchFilter.values)
+      filter: FocusNode(debugLabel: 'puce ${filter.name}'),
+  };
+
+  @override
+  void dispose() {
+    for (final node in _nodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => SmoothFocusGroup(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final filter in SearchFilter.values)
-              ChoiceChip(
-                key: ValueKey('search.filter.${filter.name}'),
-                label: FocusRing(
-                  child: Text(switch (filter) {
-                    SearchFilter.all => 'Tout',
-                    SearchFilter.movies => 'Films',
-                    SearchFilter.series => 'Séries',
-                    SearchFilter.live => 'TV',
-                  }),
+    child: FocusSelectedOnEntry(
+      selected: _nodes[widget.selected]!,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final filter in SearchFilter.values)
+                ChoiceChip(
+                  key: ValueKey('search.filter.${filter.name}'),
+                  focusNode: _nodes[filter],
+                  label: FocusRing(
+                    child: Text(switch (filter) {
+                      SearchFilter.all => 'Tout',
+                      SearchFilter.movies => 'Films',
+                      SearchFilter.series => 'Séries',
+                      SearchFilter.live => 'TV',
+                    }),
+                  ),
+                  selected: filter == widget.selected,
+                  onSelected: (_) => widget.onSelected(filter),
                 ),
-                selected: filter == selected,
-                onSelected: (_) => onSelected(filter),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     ),

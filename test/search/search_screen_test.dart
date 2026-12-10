@@ -9,6 +9,7 @@ import 'package:couchplay/player/playback.dart';
 import 'package:couchplay/poster_tile.dart';
 import 'package:couchplay/search/search_index.dart';
 import 'package:couchplay/server/item_name.dart';
+import 'package:couchplay/television.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -405,6 +406,55 @@ void _chipTests() {
     // ↓ redescend dans les résultats.
     await press(LogicalKeyboardKey.arrowDown);
     expect(focusedChip(), isNull);
+  });
+
+  testWidgets('télévision : ↓ depuis le champ va à la puce choisie, pas à '
+      'la plus proche', (tester) async {
+    await pumpApp(
+      tester,
+      size: const Size(960, 540),
+      openMovies: false,
+      searchChannels: true,
+      overrides: [_soleil, televisionProvider.overrideWithValue(true)],
+    );
+    await tester.tap(_byKey('shell.tabSearch'));
+    await settle(tester);
+    // Sur TV, le champ s'écrit dans une fenêtre de saisie.
+    await tester.tap(_byKey('search.field'));
+    await settle(tester);
+    await tester.enterText(_byKey('textEntry.dialogField'), 'le');
+    await tester.tap(_byKey('textEntry.dialogOk'));
+    await settle(tester);
+    await _tapChip(tester, 'series');
+    expect(_selected(tester, 'series'), isTrue);
+
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await settle(tester);
+    }
+
+    String? focusedChip() {
+      final key = FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<ChoiceChip>()
+          ?.key;
+      return key is ValueKey<String> ? key.value.split('.').last : null;
+    }
+
+    // Le champ a le focus ; ↓ deux fois (aller, retour par ↑).
+    Focus.of(
+      tester.element(
+        find
+            .descendant(of: _byKey('search.field'), matching: find.byType(Text))
+            .first,
+      ),
+    ).requestFocus();
+    await tester.pump();
+    for (var i = 0; i < 2; i++) {
+      expect(focusedChip(), isNull, reason: 'sur le champ');
+      await press(LogicalKeyboardKey.arrowDown);
+      expect(focusedChip(), 'series');
+      await press(LogicalKeyboardKey.arrowUp);
+    }
   });
 }
 

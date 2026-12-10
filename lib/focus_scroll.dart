@@ -37,3 +37,35 @@ class SmoothFocusGroup extends StatelessWidget {
     child: child,
   );
 }
+
+/// Rangée de puces : le focus qui y entre (flèches depuis le champ ou la
+/// liste) va à la puce choisie, pas à la plus proche à l'écran. ← → restent
+/// libres dans la rangée.
+class FocusSelectedOnEntry extends StatelessWidget {
+  const FocusSelectedOnEntry({
+    super.key,
+    required this.selected,
+    required this.child,
+  });
+
+  /// Nœud de focus de la puce choisie.
+  final FocusNode selected;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: (entered) {
+      final chip = selected.context;
+      if (!entered || selected.hasFocus || chip == null) return;
+      selected.requestFocus();
+      Scrollable.ensureVisible(
+        chip,
+        duration: focusScrollDuration,
+        curve: focusScrollCurve,
+      );
+    },
+    child: child,
+  );
+}
