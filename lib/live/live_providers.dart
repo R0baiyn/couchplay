@@ -209,6 +209,19 @@ List<Channel> _resolved(LiveCatalog catalog, List<SavedChannel> saved) => [
         ),
 ];
 
+/// Entrée qui prend la place de [id] quand elle disparaît de [before] à
+/// [after] : celle de même rang, sinon la dernière. Null si [id] n'était pas
+/// dans [before], ou n'a pas disparu.
+Category? replacementCategory(
+  List<Category> before,
+  List<Category> after,
+  String id,
+) {
+  final index = before.indexWhere((c) => c.id == id);
+  if (index < 0 || after.isEmpty || after.any((c) => c.id == id)) return null;
+  return after[index.clamp(0, after.length - 1)];
+}
+
 /// Catégories de l'onglet TV : « Guide », puis « Favorites », « Récentes »
 /// et « Replay » s'il y en a, puis les visibles. Rien du tout sans catégorie
 /// à montrer (« Guide » seule n'aurait rien à montrer).

@@ -36,6 +36,45 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   /// Dernière chaîne affichée par le lecteur : elle reprend le focus.
   String? _watched;
 
+  /// Entrées du panneau à la construction précédente : celle qui remplace
+  /// « Favorites » ou « Récentes » disparue s'y calcule.
+  var _shown = const <Category>[];
+
+  /// Panneau et chaînes (grand écran) : il sait si le focus est dans l'onglet.
+  final _area = FocusNode(debugLabel: 'onglet TV');
+
+  /// Nœuds de focus des entrées du panneau, par id.
+  final _categoryNodes = <String, FocusNode>{};
+
+  FocusNode _categoryNode(String id) =>
+      _categoryNodes.putIfAbsent(id, () => FocusNode(debugLabel: 'entrée $id'));
+
+  @override
+  void dispose() {
+    _area.dispose();
+    for (final node in _categoryNodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Dernière favorite ou récente retirée depuis sa liste : la rangée qui
+  /// avait le focus disparaît avec l'entrée. Le focus va à l'entrée qui prend
+  /// sa place, si le focus vient d'être perdu ou reste dans l'onglet (pas
+  /// depuis un autre onglet ni depuis le lecteur).
+  void _replaceVanished(List<Category> visible) {
+    final id = _selectedId;
+    if (id != favoritesCategory.id && id != recentCategory.id) return;
+    final next = replacementCategory(_shown, visible, id!);
+    if (next == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (FocusManager.instance.primaryFocus == null || _area.hasFocus) {
+        _categoryNodes[next.id]?.requestFocus();
+      }
+    });
+  }
+
   /// Catégorie choisie ; « Guide » ouvre la grille de celle affichée, sans
   /// la changer (au retour, le focus revient sur l'entrée).
   void _select(String id, Category current) {
@@ -115,6 +154,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     // avoir disparu : la première catégorie visible la remplace. Jamais
     // « Replay » : à l'arrivée, une chaîne touchée ouvre le direct. Jamais
     // « Guide », qui n'est pas une catégorie.
+    _replaceVanished(visible);
+    if (visible.isNotEmpty) _shown = visible;
     final choices = visible.where((c) => c.id != guideCategory.id);
     final selected =
         choices.where((c) => c.id == _selectedId).firstOrNull ??
@@ -206,6 +247,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
             return plain(
               // Voit passer les flèches des deux listes, sans être un arrêt.
               Focus(
+                focusNode: _area,
                 canRequestFocus: false,
                 skipTraversal: true,
                 onKeyEvent: _forgetArrows,
@@ -219,6 +261,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         onSelect: (id) => _select(id, current),
                         tileKey: (id) => ValueKey('live.categoryTile.$id'),
                         leading: _categoryIcon,
+                        focusNode: _categoryNode,
                       ),
                     ),
                     const VerticalDivider(width: 1),

@@ -715,6 +715,49 @@ void main() {
       expect(removal, findsNothing);
       expect(library(tester).isChannelFavorite('9002'), isTrue);
     });
+
+    /// Key de la rangée qui a le focus (chaîne ou entrée du panneau).
+    String? focusedTile() {
+      final context = FocusManager.instance.primaryFocus?.context;
+      final key = context?.findAncestorWidgetOfExactType<ListTile>()?.key;
+      return key is ValueKey<String> ? key.value : null;
+    }
+
+    Future<void> focusChannel(WidgetTester tester, String id) async {
+      for (var i = 0; focused() != id; i++) {
+        if (i == 20) fail('chaîne $id jamais atteinte au clavier');
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+    }
+
+    testWidgets('télécommande, dernière favorite retirée depuis « Favorites » '
+        ': le focus va à l\'entrée qui prend sa place', (tester) async {
+      await pump(tester);
+      await tap(tester, 'live.favorite.9001');
+      await tap(tester, 'live.categoryTile.favorites');
+      await focusChannel(tester, '9001');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await settle(tester);
+      expect(library(tester).channelFavorites, isEmpty);
+      // « Guide », « Favorites », « Replay » : « Replay » prend sa place.
+      expect(focusedTile(), 'live.categoryTile.replay');
+    });
+
+    testWidgets('télécommande, dernière récente retirée depuis « Récentes » '
+        ': le focus va à l\'entrée qui prend sa place', (tester) async {
+      await pump(tester);
+      await watched(tester, ['9001']);
+      await tap(tester, 'live.categoryTile.recent');
+      await focusChannel(tester, '9001');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await settle(tester);
+      await tap(tester, 'confirm.action');
+      expect(recent(tester), isEmpty);
+      expect(focusedTile(), 'live.categoryTile.replay');
+    });
   });
 
   group('guide des programmes', () {

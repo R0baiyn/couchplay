@@ -18,6 +18,7 @@ class CategoryList extends StatelessWidget {
     required this.onSelect,
     required this.tileKey,
     this.leading,
+    this.focusNode,
   });
 
   final List<Category> categories;
@@ -30,6 +31,9 @@ class CategoryList extends StatelessWidget {
   /// Icône devant une ligne, donnée par l'écran (`null` : aucune).
   final Widget? Function(String id)? leading;
 
+  /// Nœud de focus d'une ligne, donné par l'écran qui veut la viser.
+  final FocusNode Function(String id)? focusNode;
+
   @override
   Widget build(BuildContext context) {
     return SmoothFocusGroup(
@@ -39,6 +43,7 @@ class CategoryList extends StatelessWidget {
           final category = categories[index];
           return ListTile(
             key: tileKey(category.id),
+            focusNode: focusNode?.call(category.id),
             leading: leading?.call(category.id),
             title: FocusRing(child: Text(category.name)),
             selected: category.id == selectedId,

@@ -7,6 +7,7 @@ import 'package:couchplay/accounts/account_store.dart';
 import 'package:couchplay/accounts/server_session.dart';
 import 'package:couchplay/live/channel.dart';
 import 'package:couchplay/live/live_providers.dart';
+import 'package:couchplay/server/models.dart';
 import 'package:couchplay/server/server_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -146,5 +147,18 @@ void main() {
     await c.read(liveCatalogProvider.notifier).refresh();
     expect(servers['a']!.calls, 4);
     expect(c.read(liveCatalogProvider).requireValue.offline, isFalse);
+  });
+
+  test('entrée qui remplace une entrée disparue du panneau', () {
+    const a = Category(id: 'a', name: 'A');
+    const b = Category(id: 'b', name: 'B');
+    const c = Category(id: 'c', name: 'C');
+    // Même rang ; la dernière si l'entrée disparue était en bas.
+    expect(replacementCategory([a, b, c], [a, c], 'b'), c);
+    expect(replacementCategory([a, b, c], [a, b], 'c'), b);
+    // Pas disparue, inconnue avant, ou plus rien : aucune.
+    expect(replacementCategory([a, b], [a, b], 'b'), isNull);
+    expect(replacementCategory([a], [a], 'b'), isNull);
+    expect(replacementCategory([a, b], const [], 'b'), isNull);
   });
 }
