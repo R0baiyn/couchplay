@@ -28,12 +28,13 @@ internal class SelfUpdate(private val context: Context) {
     private val installer get() = context.packageManager.packageInstaller
 
     /// Rend l'id d'une session prête : [id] tel quel s'il est encore une
-    /// session de l'app ; sinon les sessions de l'app (APK d'avant) sont
-    /// abandonnées et une nouvelle reçoit [apk]. La copie se fait hors du fil
-    /// principal ; la réponse revient sur lui.
+    /// session de l'app pas encore validée ; sinon les sessions de l'app (APK
+    /// d'avant, ou session validée en quittant qui attend une confirmation
+    /// d'Android) sont abandonnées et une nouvelle reçoit [apk]. La copie se
+    /// fait hors du fil principal ; la réponse revient sur lui.
     fun prepare(id: Int?, apk: File, result: MethodChannel.Result) {
         val mine = installer.mySessions
-        if (id != null && mine.any { it.sessionId == id }) {
+        if (id != null && mine.any { it.sessionId == id && !it.isCommitted }) {
             result.success(id)
             return
         }
