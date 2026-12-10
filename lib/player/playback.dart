@@ -65,6 +65,7 @@ final class PlaybackFailed implements Exception {
     this.unreadable = false,
     this.network = false,
     this.decoderRefused = false,
+    this.byApi = false,
   });
 
   /// D'après une erreur de mpv : fichier reçu mais illisible (format ou
@@ -125,8 +126,14 @@ final class PlaybackFailed implements Exception {
             'Vérifie ta connexion, puis réessaie.'
       : 'Le serveur refuse cette vidéo. Réessaie dans un moment.';
 
-  /// Refus du serveur : ni fichier illisible, ni réseau, ni décodeur.
-  bool get refused => !unreadable && !network && !decoderRefused;
+  /// Erreur de l'API avant tout flux (redirection d'un replay) : le lecteur
+  /// n'a rien essayé.
+  final bool byApi;
+
+  /// Le flux est refusé au lecteur : ni erreur de l'API, ni fichier
+  /// illisible, ni réseau, ni décodeur. Seul ce cas fait relire l'abonnement :
+  /// jamais après une erreur de l'API (pare-feu du serveur).
+  bool get refused => !byApi && !unreadable && !network && !decoderRefused;
 
   @override
   String toString() => message;

@@ -130,7 +130,6 @@ void main() {
     PlayItem item, {
     required Duration file,
     NextProgramme? Function(PlayItem item)? next,
-    bool readsAccount = false,
   }) async {
     player = FakePlayer()..duration = file;
     refused = false;
@@ -195,8 +194,7 @@ void main() {
           ),
           downloadsProvider.overrideWith(FakeDownloads.new),
           // Comme `main.dart` (D-113).
-          if (readsAccount)
-            connectionsFullProvider.overrideWith(accountConnectionsFull),
+          connectionsFullProvider.overrideWith(accountConnectionsFull),
           if (next != null) nextProgrammeProvider.overrideWithValue(next),
         ],
         child: CouchPlayApp(
@@ -443,15 +441,16 @@ void main() {
     const refusal = 'Le serveur refuse cette vidéo. Réessaie dans un moment.';
 
     Future<void> refusedPlay(WidgetTester tester, String? info) async {
-      await mount(
-        tester,
-        _past,
-        file: const Duration(minutes: 45),
-        readsAccount: true,
-      );
-      refused = true;
+      await mount(tester, _past, file: const Duration(minutes: 45));
+      // Adresse obtenue, puis le flux refusé au lecteur (403).
+      player.refuse = true;
       account = info;
       await open(tester);
+      // Les nouvelles tentatives de `Playback.open` (une par seconde).
+      await run(tester, const Duration(seconds: 1));
+      await run(tester, const Duration(seconds: 1));
+      await run(tester);
+      expect(player.urls, hasLength(3));
     }
 
     testWidgets('compte à sa limite : relu une fois, le message le dit', (

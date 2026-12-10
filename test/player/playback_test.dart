@@ -59,6 +59,7 @@ void main() {
       PlaybackFailed(network: true),
       PlaybackFailed(unreadable: true),
       PlaybackFailed(decoderRefused: true),
+      PlaybackFailed(byApi: true),
     ]) {
       expect(other.refused, isFalse);
     }

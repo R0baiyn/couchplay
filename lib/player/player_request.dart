@@ -71,7 +71,10 @@ Future<PlayRequest?> streamRequest(
       start: start,
     );
   } on ServerException catch (e) {
-    throw PlaybackFailed(network: e is ServerUnreachable || e is ServerTimeout);
+    throw PlaybackFailed(
+      network: e is ServerUnreachable || e is ServerTimeout,
+      byApi: true,
+    );
   } on Exception {
     throw const NameNotResolved();
   }
