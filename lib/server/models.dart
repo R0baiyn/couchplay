@@ -31,6 +31,13 @@ final class AccountInfo {
   final int? maxConnections;
   final int? activeConnections;
   final bool isTrial;
+
+  /// Toutes les connexions de l'abonnement sont prises. Maximum absent ou nul
+  /// (sans limite), ou nombre en cours inconnu : faux.
+  bool get connectionsFull => switch ((activeConnections, maxConnections)) {
+    (final active?, final max?) => max > 0 && active >= max,
+    _ => false,
+  };
 }
 
 /// Films ou séries : les deux moitiés du catalogue, mêmes écrans.

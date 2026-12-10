@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'accounts/account_files.dart';
 import 'accounts/account_store.dart';
 import 'accounts/app_settings.dart';
+import 'accounts/server_session.dart';
 import 'app.dart';
 import 'catalog/catalog_settings_screen.dart';
 import 'downloads/downloads.dart';
@@ -20,6 +21,7 @@ import 'live/live_settings_view.dart';
 import 'live/replay_next.dart';
 import 'logging.dart';
 import 'orientation.dart';
+import 'player/playback.dart';
 import 'player/player_next_up.dart';
 import 'server/cloudflare_dns.dart';
 import 'television.dart';
@@ -133,6 +135,8 @@ ProviderContainer startApp({
       // Le lecteur ne connaît pas le direct (D-084) : le programme qui suit
       // un replay vient de lui (D-098).
       nextProgrammeProvider.overrideWith(liveNextProgramme),
+      // Ni l'abonnement : après un refus, l'état du compte est relu (D-113).
+      connectionsFullProvider.overrideWith(accountConnectionsFull),
       if (updater != null) updaterProvider.overrideWithValue(updater),
     ],
   );

@@ -46,8 +46,21 @@ final class PlayRequest {
   final Duration? start;
 }
 
+/// Sans lecture de l'abonnement : le compte n'est jamais dit à sa limite.
+Future<bool> neverFull() async => false;
+
+/// Après un refus du serveur : le compte est-il à sa limite de connexions ?
+/// Le lecteur ne lit pas l'abonnement : la composition (`main.dart`) branche
+/// la lecture (D-113).
+final connectionsFullProvider = Provider<Future<bool> Function()>(
+  (_) => neverFull,
+);
+
 /// Le flux n'a pas pu démarrer, nouvelles tentatives comprises.
 final class PlaybackFailed implements Exception {
+  /// Phrase en plus d'un refus quand le compte est à sa limite (D-113).
+  static const inUse = 'Ton abonnement est déjà utilisé sur un autre appareil.';
+
   const PlaybackFailed({
     this.unreadable = false,
     this.network = false,
@@ -110,8 +123,10 @@ final class PlaybackFailed implements Exception {
       : network
       ? 'La connexion au serveur a échoué (délai dépassé ou réseau coupé). '
             'Vérifie ta connexion, puis réessaie.'
-      : 'Le serveur refuse la connexion : un autre appareil utilise '
-            'peut-être ton abonnement.';
+      : 'Le serveur refuse cette vidéo. Réessaie dans un moment.';
+
+  /// Refus du serveur : ni fichier illisible, ni réseau, ni décodeur.
+  bool get refused => !unreadable && !network && !decoderRefused;
 
   @override
   String toString() => message;

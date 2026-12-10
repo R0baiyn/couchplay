@@ -25,6 +25,10 @@ import '../support/fake_playback.dart';
 import '../support/fake_server.dart';
 import '../support/real_font.dart';
 
+String _info({required int active}) =>
+    '{"user_info":{"auth":1,"status":"Active",'
+    '"active_cons":"$active","max_connections":"1"}}';
+
 /// Replay d'un programme de [length] commencé à [start] (UTC), sur un
 /// serveur à UTC + 1.
 PlayItem _replay(
@@ -85,6 +89,10 @@ void main() {
   /// Le serveur refuse désormais le replay (404 : sorti de l'archive).
   var refused = false;
 
+  /// Réponse aux infos du compte (`null` : 404), et le nombre de lectures.
+  String? account;
+  var accountReads = 0;
+
   setUp(() => root = Directory.systemTemp.createTempSync('couchplay_replay_'));
   tearDown(() {
     try {
@@ -122,20 +130,30 @@ void main() {
     PlayItem item, {
     required Duration file,
     NextProgramme? Function(PlayItem item)? next,
+    bool readsAccount = false,
   }) async {
     player = FakePlayer()..duration = file;
     refused = false;
-    server = FakeAdapter(
-      (options) async => !refused && options.uri.path.contains('/timeshift/')
-          ? ResponseBody.fromString(
-              '',
-              302,
-              headers: {
-                'location': [_redirect],
-              },
-            )
-          : ResponseBody.fromString('', 404),
-    );
+    account = null;
+    accountReads = 0;
+    server = FakeAdapter((options) async {
+      if (!refused && options.uri.path.contains('/timeshift/')) {
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': [_redirect],
+          },
+        );
+      }
+      if (options.uri.path.endsWith('/player_api.php')) {
+        accountReads++;
+        if (account case final body?) {
+          return ResponseBody.fromString(body, 200);
+        }
+      }
+      return ResponseBody.fromString('', 404);
+    });
     playback = fakePlayback(player);
     tester.view.physicalSize = const Size(1280, 720);
     tester.view.devicePixelRatio = 1;
@@ -176,6 +194,9 @@ void main() {
             ),
           ),
           downloadsProvider.overrideWith(FakeDownloads.new),
+          // Comme `main.dart` (D-113).
+          if (readsAccount)
+            connectionsFullProvider.overrideWith(accountConnectionsFull),
           if (next != null) nextProgrammeProvider.overrideWithValue(next),
         ],
         child: CouchPlayApp(
@@ -416,6 +437,46 @@ void main() {
     expect(player.urls.last, _target);
     expect(player.stops, greaterThan(stops));
     await close(tester);
+  });
+
+  group('refus du serveur (D-113)', () {
+    const refusal = 'Le serveur refuse cette vidéo. Réessaie dans un moment.';
+
+    Future<void> refusedPlay(WidgetTester tester, String? info) async {
+      await mount(
+        tester,
+        _past,
+        file: const Duration(minutes: 45),
+        readsAccount: true,
+      );
+      refused = true;
+      account = info;
+      await open(tester);
+    }
+
+    testWidgets('compte à sa limite : relu une fois, le message le dit', (
+      tester,
+    ) async {
+      await refusedPlay(tester, _info(active: 1));
+      expect(find.text('$refusal ${PlaybackFailed.inUse}'), findsOneWidget);
+      expect(accountReads, 1);
+      await run(tester, const Duration(seconds: 30));
+      expect(accountReads, 1, reason: 'aucune relance seule');
+      await close(tester);
+    });
+
+    testWidgets('compte sous sa limite : le message seul', (tester) async {
+      await refusedPlay(tester, _info(active: 0));
+      expect(find.text(refusal), findsOneWidget);
+      expect(accountReads, 1);
+      await close(tester);
+    });
+
+    testWidgets('abonnement illisible : le message seul', (tester) async {
+      await refusedPlay(tester, null);
+      expect(find.text(refusal), findsOneWidget);
+      await close(tester);
+    });
   });
 
   group('programme suivant (D-098)', () {

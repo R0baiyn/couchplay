@@ -45,11 +45,23 @@ void main() {
     });
   });
 
-  test('message clair quand le serveur refuse', () {
+  test('message clair quand le serveur refuse, sans accuser un autre '
+      'appareil', () {
     expect(
       const PlaybackFailed().message,
-      contains('un autre appareil utilise peut-être ton abonnement'),
+      'Le serveur refuse cette vidéo. Réessaie dans un moment.',
     );
+  });
+
+  test('refus : ni illisible, ni réseau, ni décodeur', () {
+    expect(const PlaybackFailed().refused, isTrue);
+    for (final other in const [
+      PlaybackFailed(network: true),
+      PlaybackFailed(unreadable: true),
+      PlaybackFailed(decoderRefused: true),
+    ]) {
+      expect(other.refused, isFalse);
+    }
   });
 
   test('coupure ou délai dépassé : message réseau, pas un refus', () {
@@ -64,7 +76,7 @@ void main() {
     const timeout = PlaybackFailed(network: true);
     expect(timeout.message, isNot(const PlaybackFailed().message));
     expect(timeout.message, contains('connexion'));
-    expect(timeout.message, isNot(contains('abonnement')));
+    expect(timeout.refused, isFalse);
     for (final refused in [
       'stream: HTTP error 403 Forbidden',
       'ffmpeg: Server returned 5XX Server Error reply',
@@ -85,13 +97,14 @@ void main() {
     for (final reason in stopped) {
       final failed = PlaybackFailed.fromMpv(reason);
       expect(failed.network, isTrue, reason: reason);
-      expect(failed.message, isNot(contains('abonnement')));
+      expect(failed.refused, isFalse, reason: reason);
     }
     final refused = PlaybackFailed.fromMpv(
       'stream: Failed to open http://$host:8080/movie/***/***/1.mkv.',
     );
     expect(refused.network, isFalse);
-    expect(refused.message, contains('abonnement'));
+    expect(refused.refused, isTrue);
+    expect(refused.message, const PlaybackFailed().message);
   });
 
   test(

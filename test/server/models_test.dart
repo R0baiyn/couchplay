@@ -7,6 +7,19 @@ String _fixture(String name) =>
     File('test/fixtures/$name.json').readAsStringSync();
 
 void main() {
+  test('abonnement : toutes les connexions prises ; maximum nul ou inconnu '
+      ': jamais', () {
+    bool full(Object? active, Object? max) =>
+        AccountInfo.fromJson({'active_cons': active, 'max_connections': max})
+            .connectionsFull;
+    expect(full('1', '1'), isTrue);
+    expect(full(3, '2'), isTrue);
+    expect(full('0', '1'), isFalse);
+    expect(full('0', '0'), isFalse);
+    expect(full('1', null), isFalse);
+    expect(full(null, '1'), isFalse);
+  });
+
   group('catégories', () {
     test('lit toutes les catégories de la fixture', () {
       final categories = parseCategories(_fixture('vod_categories'));

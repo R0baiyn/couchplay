@@ -40,6 +40,24 @@ final serverClientProvider = Provider.autoDispose<ServerClient?>((ref) {
 /// catalogue prend le relais.
 Duration? noRetry(int _, Object _) => null;
 
+/// Pour le lecteur, après un refus : le compte actif est-il à sa limite de
+/// connexions ? Une lecture de son état, comme l'écran « Abonnement », par un
+/// client à part, fermé aussitôt (au bout de 5 s au plus, requête coupée).
+/// Sans compte ou en cas d'échec : faux (D-113).
+Future<bool> Function() accountConnectionsFull(Ref ref) => () async {
+  final account = ref.read(activeAccountProvider);
+  if (account == null) return false;
+  final client = ref.read(serverClientFactoryProvider)(account);
+  try {
+    final info = await client.accountInfo().timeout(const Duration(seconds: 5));
+    return info.connectionsFull;
+  } on Exception {
+    return false;
+  } finally {
+    client.close();
+  }
+};
+
 /// État de l'abonnement du compte actif, rechargé quand ses accès changent.
 final accountInfoProvider = FutureProvider.autoDispose<AccountInfo>((ref) {
   final client = ref.watch(serverClientProvider);

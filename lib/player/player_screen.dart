@@ -254,9 +254,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     } on NameNotResolved catch (e) {
       if (shown()) setState(() => _error = e.message);
     } on PlaybackFailed catch (e) {
-      if (shown()) setState(() => _error = e.message);
+      if (!shown()) return;
+      setState(() => _error = e.message);
+      if (e.refused) unawaited(_explainRefusal(e.message));
     } finally {
       if (shown()) setState(() => _opening = false);
+    }
+  }
+
+  /// Refus : l'abonnement est lu une fois, la phrase en plus s'il est pris et
+  /// si [refusal] est toujours montré.
+  Future<void> _explainRefusal(String refusal) async {
+    final full = await ref.read(connectionsFullProvider)();
+    if (full && mounted && _error == refusal) {
+      setState(() => _error = '$refusal ${PlaybackFailed.inUse}');
     }
   }
 
