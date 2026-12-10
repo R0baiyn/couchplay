@@ -87,8 +87,9 @@ class MainActivity : FlutterActivity() {
         // - prepareSession (id gardé ou null) → id ; commitSession (id) :
         //   mise à jour sans confirmation, Android 12+ (SelfUpdate.kt). Le
         //   statut revient vers Dart par sessionStatus({id, status}).
-        //   commitSessionQuietly (id) : de même quand l'app part en
-        //   arrière-plan, sans jamais ouvrir l'écran d'Android.
+        // - armSession : après « Plus tard », Dart a écrit l'id de la session
+        //   dans <cache>/update/leave ; elle est validée sans écran à
+        //   onStop, ou aussitôt si l'activité est déjà arrêtée (D-118).
         // - abandonSessions : abandonne toutes les sessions de l'app.
         updateChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "couchplay/update")
             .apply {
@@ -101,8 +102,11 @@ class MainActivity : FlutterActivity() {
                             mapOf("sdk" to Build.VERSION.SDK_INT, "installer" to installSource()),
                         )
                         "prepareSession" -> prepareSession(call.arguments as? Int, result)
-                        "commitSession" -> commitSession(call.arguments as? Int, false, result)
-                        "commitSessionQuietly" -> commitSession(call.arguments as? Int, true, result)
+                        "commitSession" -> commitSession(call.arguments as? Int, result)
+                        "armSession" -> {
+                            if (!started) commitArmedSession()
+                            result.success(null)
+                        }
                         "abandonSessions" -> {
                             // Toutes les sessions de l'app : leur copie de l'APK.
                             val installer = packageManager.packageInstaller
@@ -195,10 +199,40 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun commitSession(id: Int?, quiet: Boolean, result: MethodChannel.Result) = when {
+    private fun commitSession(id: Int?, result: MethodChannel.Result) = when {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> result.error("session", "Android < 12", null)
         id == null -> result.error("session", "id manquant", null)
-        else -> SelfUpdate(this).commit(id, quiet, result)
+        else -> SelfUpdate(this).commit(id, result)
+    }
+
+    /// Entre onStart et onStop : l'app est à l'écran.
+    private var started = false
+
+    override fun onStart() {
+        super.onStart()
+        started = true
+    }
+
+    /// L'app part (Accueil, apps récentes, autre app, Retour) : la session
+    /// armée s'installe. Jamais pour une rotation, qui recrée l'activité.
+    override fun onStop() {
+        super.onStop()
+        started = false
+        if (!isChangingConfigurations) commitArmedSession()
+    }
+
+    /// Valide une seule fois, sans écran, la session armée par Dart après
+    /// « Plus tard » (`<cache>/update/leave` : son id). Le marqueur est
+    /// effacé avant : un onStop suivant ne revalide rien. Marqueur illisible
+    /// ou session disparue : rien, la mise à jour attend le démarrage
+    /// suivant (D-118).
+    private fun commitArmedSession() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val leave = File(cacheDir, "update/leave")
+        if (!leave.exists()) return
+        val id = runCatching { leave.readText().trim().toInt() }.getOrNull()
+        leave.delete()
+        if (id != null) SelfUpdate(this).commitArmed(id)
     }
 
     /// Paquet qui a installé l'app, sinon celui qui l'a demandé

@@ -36,8 +36,8 @@ String? androidAssetSuffixFor(List<String> supported64BitAbis, Abi current) =>
 /// demande une confirmation.
 ///
 /// Remise à plus tard, la mise à jour reste dans [workDir] avec sa version.
-/// Dès Android 12, la session est validée quand l'app passe en arrière-plan
-/// ([installOnLeave]) ; si elle attend encore au démarrage suivant, le
+/// Dès Android 12, la session est armée ([installOnLeave]) et
+/// `MainActivity.kt` la valide quand l'app part (D-118) ; si elle attend encore au démarrage suivant, le
 /// dialogue la propose de nouveau (D-111). Sous Android 12, au démarrage
 /// suivant, l'installateur s'ouvre de lui-même, sauf si la place manque : il
 /// attend alors l'accord de l'utilisateur. Refusée, elle revient au
@@ -139,10 +139,15 @@ final class AndroidInstaller implements Installer {
   /// Id de la session prête, écrit une fois l'APK copié dedans.
   File get _session => File('${workDir.path}/session');
 
+  /// Id de la session armée : `MainActivity.kt` la valide quand l'app part,
+  /// puis efface ce fichier (D-118).
+  File get _leave => File('${workDir.path}/leave');
+
   /// L'APK vérifié prépare aussi la session : la validation restera rapide.
   /// Un échec n'empêche rien : [installNow] la retente, puis se replie.
   @override
   Future<void> prepared(Update update, File package, String? sha256) async {
+    await _delete(_leave);
     await _version.writeAsString(update.version);
     if (!_selfUpdate) return;
     try {
@@ -172,12 +177,17 @@ final class AndroidInstaller implements Installer {
     return id;
   }
 
-  /// Une session validée ou refusée ne resert pas.
+  /// Une session validée ou refusée ne resert pas, ni ne reste armée.
   Future<void> _forgetSession() async {
+    await _delete(_leave);
+    await _delete(_session);
+  }
+
+  static Future<void> _delete(File file) async {
     try {
-      await _session.delete();
+      await file.delete();
     } on FileSystemException {
-      // Déjà effacée.
+      // Déjà effacé.
     }
   }
 
@@ -207,6 +217,7 @@ final class AndroidInstaller implements Installer {
 
   @override
   Future<void> installNow() async {
+    await _delete(_leave);
     if (_selfUpdate) {
       try {
         final id = await _prepareSession();
@@ -227,10 +238,11 @@ final class AndroidInstaller implements Installer {
     await _openInstaller();
   }
 
-  /// La session prête est validée sans rien ouvrir (`commitSessionQuietly` :
-  /// `MainActivity.kt` n'ouvre pas l'écran d'Android) : Android installe puis
-  /// tue l'app partie. Confirmation demandée ou échec : rien, la mise à jour
-  /// attend le démarrage suivant dans [workDir].
+  /// Arme la session prête : son id dans [_leave], puis `armSession`.
+  /// `MainActivity.kt` la valide sans rien ouvrir à son `onStop` (Accueil,
+  /// apps récentes, autre app, Retour), ou aussitôt si l'app est déjà partie
+  /// (D-118) ; Android installe puis tue l'app. Confirmation demandée ou
+  /// échec : rien, la mise à jour attend le démarrage suivant.
   @override
   Future<void> installOnLeave() async {
     if (!_selfUpdate) return;
@@ -238,12 +250,12 @@ final class AndroidInstaller implements Installer {
       final id = await _prepareSession();
       _quiet = true;
       _channel.setMethodCallHandler(_onStatus);
-      await _channel.invokeMethod<void>('commitSessionQuietly', id);
-      await _forgetSession();
-      log('Mise à jour : session $id validée en quittant');
+      await _leave.writeAsString('$id');
+      await _channel.invokeMethod<void>('armSession');
+      log('Mise à jour : session $id armée pour le départ');
     } on PlatformException catch (e) {
-      log('Mise à jour : session impossible en quittant', error: e.code);
-      await _forgetSession();
+      log('Mise à jour : session impossible à armer', error: e.code);
+      await _delete(_leave);
     }
   }
 

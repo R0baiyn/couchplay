@@ -10,7 +10,6 @@ import 'package:couchplay/focus_ring.dart';
 import 'package:couchplay/library/library_store.dart';
 import 'package:couchplay/search/search_screen.dart';
 
-import 'package:couchplay/update/android_installer.dart';
 import 'package:couchplay/update/updater.dart';
 import 'package:couchplay/update/windows_installer.dart';
 import 'package:dio/dio.dart';
@@ -137,73 +136,6 @@ void main() {
       expect(box, findsNothing);
     },
   );
-
-  // Le test de la ligne qui branche l'écoute du cycle de vie dans l'accueil
-  // (D-081) : sans elle, « Plus tard » n'installe jamais en quittant.
-  testWidgets("« Plus tard » puis l'app quittée : installée sans écran", (
-    tester,
-  ) async {
-    const channel = MethodChannel('couchplay/update');
-    final messenger = tester.binding.defaultBinaryMessenger;
-    final calls = <String>[];
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call.method);
-      return call.method == 'prepareSession' ? 7 : null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final updater = Updater(
-      version: '0.1.0',
-      installer: AndroidInstaller(
-        assetSuffix: '-android-arm64.apk',
-        workDir: Directory('${root.path}/maj'),
-        sdk: 31,
-      ),
-      adapter: FakeAdapter.replying('apk'),
-    );
-    await pumpApp(
-      tester,
-      overrides: [
-        updaterProvider.overrideWithValue(updater),
-        startupUpdateProvider.overrideWith((ref) async => null),
-      ],
-    );
-    // « Plus tard » : téléchargée et préparée, rien d'installé.
-    await tester.runAsync(
-      () => updater.later(
-        Update(
-          version: '0.1.1',
-          notes: '',
-          asset: Uri.parse('https://github.com/x.apk'),
-          size: 3,
-        ),
-      ),
-    );
-    expect(calls, ['prepareSession']);
-
-    // Accueil d'Android : la session est validée, une fois.
-    addTearDown(
-      () => tester.binding.handleAppLifecycleStateChanged(
-        AppLifecycleState.resumed,
-      ),
-    );
-    for (final state in const [
-      AppLifecycleState.inactive,
-      AppLifecycleState.hidden,
-      AppLifecycleState.paused,
-    ]) {
-      tester.binding.handleAppLifecycleStateChanged(state);
-    }
-    // L'id de la session est relu sur le disque : hors du temps simulé.
-    for (var i = 0; i < 50 && !calls.contains('commitSessionQuietly'); i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-    }
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    expect(calls, ['prepareSession', 'prepareSession', 'commitSessionQuietly']);
-  });
 
   testWidgets('après une mise à jour : « CouchPlay est à jour », une fois', (
     tester,

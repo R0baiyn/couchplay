@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
-import 'dart:ui' show AppLifecycleState;
 
 import 'package:couchplay/logging.dart';
 import 'package:couchplay/update/android_installer.dart';
@@ -521,9 +520,9 @@ void main() {
     });
   });
 
-  // D-111 : « Plus tard » installe au passage en arrière-plan (Android 12+ ;
-  // ailleurs, `installOnLeave` ne fait rien).
-  group('« Plus tard » : installée en quittant', () {
+  // D-111, D-118 : « Plus tard » arme la mise à jour, que le natif valide
+  // quand l'app part (Android 12+ ; ailleurs, `installOnLeave` ne fait rien).
+  group('« Plus tard » : armée pour le départ', () {
     late Directory work;
     setUp(() => work = Directory.systemTemp.createTempSync('couchplay-test'));
     tearDown(() => work.deleteSync(recursive: true));
@@ -537,89 +536,31 @@ void main() {
 
     late _FakeInstaller installer;
 
-    Updater updater() => Updater(
+    Updater updater({FakeAdapter? adapter}) => Updater(
       version: '0.1.0',
       installer: installer = _FakeInstaller(
         Directory('${work.path}${Platform.pathSeparator}update'),
       ),
-      adapter: FakeAdapter.replying('abc'),
+      adapter: adapter ?? FakeAdapter.replying('abc'),
     );
 
-    Future<void> states(Updater updater, List<AppLifecycleState> states) async {
-      for (final state in states) {
-        await updater.onLifecycle(state);
-      }
-    }
-
-    test('« Plus tard » puis arrière-plan : une seule validation', () async {
+    test('« Plus tard » : armée une fois préparée, une fois', () async {
       final subject = updater();
       await subject.later(update);
-      expect(installer.leaves, 0, reason: 'app encore devant');
-      // Accueil, puis retour et écran des apps récentes : un seul `commit`.
-      await states(subject, const [
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-        AppLifecycleState.hidden,
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-      ]);
+      expect(installer.received, ['abc'], reason: 'préparée avant');
       expect(installer.leaves, 1);
     });
 
-    test('volet des notifications (inactive seul) : rien', () async {
+    test('« Mettre à jour » : jamais armée', () async {
       final subject = updater();
-      await subject.later(update);
-      await states(subject, const [
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ]);
+      await subject.installNow(update);
+      expect(installer.installs, 1);
       expect(installer.leaves, 0);
     });
 
-    test('sans « Plus tard » : rien en quittant', () async {
-      final subject = updater();
-      // « Mettre à jour » prépare aussi, sans rien remettre à plus tard.
-      await subject.prepare(update);
-      await states(subject, const [
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-      ]);
-      expect(installer.leaves, 0);
-    });
-
-    test(
-      'déjà en arrière-plan à la fin du téléchargement : aussitôt',
-      () async {
-        final subject = updater();
-        await states(subject, const [AppLifecycleState.hidden]);
-        await subject.later(update);
-        expect(installer.leaves, 1);
-      },
-    );
-
-    test('revenue devant avant la fin : au départ suivant', () async {
-      final subject = updater();
-      await states(subject, const [
-        AppLifecycleState.paused,
-        AppLifecycleState.resumed,
-      ]);
-      await subject.later(update);
-      expect(installer.leaves, 0);
-      await states(subject, const [AppLifecycleState.paused]);
-      expect(installer.leaves, 1);
-    });
-
-    test('téléchargement en échec : rien en quittant', () async {
-      final subject = Updater(
-        version: '0.1.0',
-        installer: installer = _FakeInstaller(work),
-        adapter: FakeAdapter.replying('', status: 404),
-      );
+    test('téléchargement en échec : pas armée', () async {
+      final subject = updater(adapter: FakeAdapter.replying('', status: 404));
       await expectLater(subject.later(update), throwsA(anything));
-      await states(subject, const [AppLifecycleState.paused]);
       expect(installer.leaves, 0);
     });
   });

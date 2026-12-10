@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show AppLifecycleState;
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -190,10 +189,10 @@ abstract interface class Installer {
   /// Installe tout de suite la mise à jour préparée.
   Future<void> installNow();
 
-  /// L'app passe en arrière-plan après « Plus tard » : installe la mise à
-  /// jour préparée sans rien ouvrir (Android 12+, D-111). Rien ailleurs, où
-  /// elle s'installe à la fermeture ([later]). Un échec ou une confirmation
-  /// demandée par Android la laisse en attente.
+  /// Après « Plus tard » : arme la mise à jour préparée, qui s'installera
+  /// sans rien ouvrir quand l'app part (Android 12+, D-111, D-118). Rien
+  /// ailleurs, où elle s'installe à la fermeture ([later]). Un échec ou une
+  /// confirmation demandée par Android la laisse en attente.
   Future<void> installOnLeave();
 
   /// Au démarrage, installe une mise à jour préparée lors d'une session
@@ -320,38 +319,11 @@ final class Updater {
           },
         );
 
-  /// « Plus tard » : prépare [update], qui s'installera au prochain passage
-  /// en arrière-plan ([onLifecycle], [Installer.installOnLeave]) ; aussitôt
-  /// si l'app y est déjà.
+  /// « Plus tard » : prépare [update], puis l'arme pour qu'elle s'installe
+  /// quand l'app part ([Installer.installOnLeave]).
   Future<void> later(Update update) async {
     await prepare(update);
-    _installOnLeave = true;
-    if (_away) await _leave();
-  }
-
-  /// Une mise à jour remise à plus tard attend le départ de l'app.
-  var _installOnLeave = false;
-
-  /// L'app est en arrière-plan (caché ou en pause).
-  var _away = false;
-
-  /// Suit le cycle de vie de l'app : caché ou en pause (Accueil, apps
-  /// récentes, autre app), la mise à jour remise à plus tard s'installe,
-  /// une seule fois. `inactive` seul (volet des notifications) ne compte pas.
-  Future<void> onLifecycle(AppLifecycleState state) async {
-    _away =
-        state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
-    if (_away) await _leave();
-  }
-
-  Future<void> _leave() async {
-    if (!_installOnLeave) return;
-    _installOnLeave = false;
-    try {
-      await installer.installOnLeave();
-    } on Exception catch (e) {
-      log('Mise à jour en quittant', error: '${e.runtimeType}: $e');
-    }
+    await installer.installOnLeave();
   }
 
   /// Prépare [update] si ce n'est pas fait, puis l'installe tout de suite.

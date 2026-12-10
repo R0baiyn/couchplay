@@ -70,11 +70,34 @@ internal class SelfUpdate(private val context: Context) {
         }
     }
 
+    /// Valide la session [id] (« Mettre à jour ») : réponse à Dart.
+    fun commit(id: Int, result: MethodChannel.Result) {
+        try {
+            commit(id, quiet = false)
+            result.success(null)
+        } catch (e: Exception) {
+            result.error("session", e.javaClass.simpleName, null)
+        }
+    }
+
+    /// Valide la session armée [id] quand l'app part, si elle est encore
+    /// une session de l'app : jamais celle d'une autre. Aucun échec ne
+    /// remonte ; seul le type de l'erreur va au journal d'Android.
+    fun commitArmed(id: Int) {
+        try {
+            if (installer.mySessions.none { it.sessionId == id }) return
+            commit(id, quiet = true)
+        } catch (e: Exception) {
+            Log.w("CouchPlay", "Mise à jour : session armée non validée (${e.javaClass.simpleName})")
+        }
+    }
+
     /// Valide la session [id] : Android installe, puis tue l'app. Le statut
     /// arrive à [UpdateStatusReceiver] par un PendingIntent explicite (vers
     /// ce récepteur seul) et mutable (Android y écrit le statut). [quiet] :
-    /// l'app part en arrière-plan, l'écran d'Android ne s'ouvre jamais.
-    fun commit(id: Int, quiet: Boolean, result: MethodChannel.Result) {
+    /// l'app part, l'écran d'Android ne s'ouvre jamais. Échec : la session
+    /// est abandonnée, l'erreur relancée.
+    private fun commit(id: Int, quiet: Boolean) {
         val status = PendingIntent.getBroadcast(
             context,
             id,
@@ -85,11 +108,10 @@ internal class SelfUpdate(private val context: Context) {
         try {
             // Id inconnu ou d'une autre app : SecurityException.
             installer.openSession(id).use { it.commit(status.intentSender) }
-            result.success(null)
         } catch (e: Exception) {
             // Pas de copie de l'APK laissée dans le système.
             runCatching { installer.abandonSession(id) }
-            result.error("session", e.javaClass.simpleName, null)
+            throw e
         }
     }
 }

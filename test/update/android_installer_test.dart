@@ -290,17 +290,20 @@ void main() {
       expect(calls, ['install(null)']);
     });
 
-    test('en quittant : session gardée validée sans écran', () async {
+    File leave() => File('${dir.path}/leave');
+
+    test('en quittant : armée, id de la session dans le marqueur', () async {
       session().writeAsStringSync('7');
       await installer().installOnLeave();
-      expect(calls, ['prepareSession(7)', 'commitSessionQuietly(7)']);
-      expect(session().existsSync(), isFalse, reason: 'validée une fois');
-      await flushJournal();
-      expect(journal.readAsStringSync(), contains('session 7 validée'));
+      // `armSession` : `MainActivity.kt` valide aussitôt si l'app est déjà
+      // partie, sinon à son `onStop` (D-118).
+      expect(calls, ['prepareSession(7)', 'armSession(null)']);
+      expect(leave().readAsStringSync(), '7');
+      expect(session().readAsStringSync(), '7');
     });
 
     test(
-      'en quittant, confirmation demandée : rien ouvert, mise à jour gardée',
+      'armée, confirmation demandée puis échec : rien ouvert, gardée',
       () async {
         File('${dir.path}/version').writeAsStringSync('9.9.9');
         await installer().installOnLeave();
@@ -313,25 +316,54 @@ void main() {
       },
     );
 
-    test('en quittant, session refusée : rien ouvert', () async {
+    test('session refusée : pas armée', () async {
       failing.add('prepareSession');
       await installer().installOnLeave();
       expect(calls, ['prepareSession(null)']);
+      expect(leave().existsSync(), isFalse);
     });
 
-    test('en quittant, avant Android 12 (API 30) : rien', () async {
+    test('armement refusé : marqueur effacé', () async {
+      failing.add('armSession');
+      await installer().installOnLeave();
+      expect(leave().existsSync(), isFalse);
+    });
+
+    test('avant Android 12 (API 30) : jamais armée', () async {
       session().writeAsStringSync('7');
       await installer(sdk: 30).installOnLeave();
       expect(calls, isEmpty);
+      expect(leave().existsSync(), isFalse);
     });
 
-    test("« Mettre à jour » après un départ : le repli revient", () async {
-      final subject = installer();
-      await subject.installOnLeave();
-      await subject.installNow();
-      calls.clear();
-      await status(7, 1); // STATUS_FAILURE
-      expect(calls, ['install(null)']);
+    test(
+      "« Mettre à jour » après « Plus tard » : désarmée, repli revenu",
+      () async {
+        final subject = installer();
+        await subject.installOnLeave();
+        await subject.installNow();
+        expect(leave().existsSync(), isFalse);
+        calls.clear();
+        await status(7, 1); // STATUS_FAILURE
+        expect(calls, ['install(null)']);
+      },
+    );
+
+    test('nouvelle préparation : désarmée', () async {
+      leave().writeAsStringSync('5');
+      await installer().prepared(
+        Update(version: '9.9.9', notes: '', asset: Uri(), size: 3),
+        File('${dir.path}/couchplay.apk'),
+        null,
+      );
+      expect(leave().existsSync(), isFalse);
+    });
+
+    test('au démarrage, sessions abandonnées : désarmée', () async {
+      File('${dir.path}/version').writeAsStringSync('1.0.0');
+      leave().writeAsStringSync('7');
+      await installer().installPending('1.0.0');
+      expect(leave().existsSync(), isFalse);
     });
 
     test('« Plus tard » : en quittant dès Android 12', () {

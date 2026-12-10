@@ -288,23 +288,20 @@ void main() {
     );
   });
 
-  testWidgets('« Plus tard » : installée au passage en arrière-plan', (
-    tester,
-  ) async {
-    final (updater, installer) = await open(tester);
+  // Le test de l'armement (D-081) : sans lui, « Plus tard » n'installe
+  // jamais quand l'app part (D-118).
+  testWidgets('« Plus tard » : armée pour le départ de l\'app', (tester) async {
+    final (_, installer) = await open(tester);
     await tester.tap(find.byKey(const ValueKey('update.later')));
-    await waitFor(tester, () => installer.prepares > 0);
-    await updater.onLifecycle(AppLifecycleState.hidden);
+    await waitFor(tester, () => installer.leaves > 0);
+    expect(installer.prepares, 1);
     expect(installer.leaves, 1);
   });
 
-  testWidgets('« Mettre à jour » : rien de plus au passage en arrière-plan', (
-    tester,
-  ) async {
-    final (updater, installer) = await open(tester);
+  testWidgets('« Mettre à jour » : pas armée', (tester) async {
+    final (_, installer) = await open(tester);
     await tester.tap(find.byKey(const ValueKey('update.install')));
     await waitFor(tester, () => installer.installs > 0);
-    await updater.onLifecycle(AppLifecycleState.hidden);
     expect(installer.leaves, 0);
   });
 
