@@ -176,6 +176,23 @@ final class AndroidInstaller implements Installer {
     }
   }
 
+  /// Abandonne les sessions de l'app (`abandonSessions` du canal) avant
+  /// l'installateur du système ou un dossier effacé : leur copie de l'APK
+  /// resterait sinon en plus de celle que D-059 compte. Un échec ne bloque
+  /// rien : Android finit par les expirer.
+  Future<void> _abandonSessions() async {
+    if (!_selfUpdate) return;
+    try {
+      await _channel.invokeMethod<void>('abandonSessions');
+      log('Mise à jour : sessions abandonnées');
+    } on PlatformException catch (e) {
+      log('Mise à jour : sessions non abandonnées', error: e.code);
+    } on MissingPluginException {
+      // Ancienne activité : rien à abandonner d'ici.
+    }
+    await _forgetSession();
+  }
+
   /// Dès Android 12, la session est validée : Android installe sans rien
   /// demander et ferme l'app ; son statut arrive à [_onStatus]. Session
   /// impossible : l'installateur du système.
@@ -253,6 +270,7 @@ final class AndroidInstaller implements Installer {
     }
     if (!isNewer(version, current) || !await _apk.exists()) {
       // Déjà installée, ou effacée avec le cache par Android : place nette.
+      await _abandonSessions();
       await workDir.delete(recursive: true);
       return false;
     }
@@ -261,6 +279,7 @@ final class AndroidInstaller implements Installer {
     try {
       // Au démarrage, toujours l'installateur du système : une session
       // fermerait l'app à peine ouverte (S097 change ce démarrage).
+      await _abandonSessions();
       await _openInstaller();
     } on PlatformException {
       // Installation impossible (APK refusé, aucun installateur) : place

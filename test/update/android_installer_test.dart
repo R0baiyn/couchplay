@@ -124,6 +124,9 @@ void main() {
     late Directory dir;
     late File journal;
 
+    /// Hors de [dir] : le démarrage peut effacer [dir] journal ouvert.
+    late Directory logs;
+
     /// Appels reçus par le canal simulé : `méthode(argument)`.
     late List<String> calls;
 
@@ -151,7 +154,8 @@ void main() {
     setUp(() {
       dir = Directory.systemTemp.createTempSync('couchplay_session_');
       File('${dir.path}/couchplay.apk').writeAsStringSync('apk');
-      journal = File('${dir.path}/couchplay.log');
+      logs = Directory.systemTemp.createTempSync('couchplay_journal_');
+      journal = File('${logs.path}/couchplay.log');
       openJournal(journal);
       calls = [];
       failing = {};
@@ -172,6 +176,7 @@ void main() {
       channel.setMethodCallHandler(null);
       await closeJournal();
       if (dir.existsSync()) dir.deleteSync(recursive: true);
+      logs.deleteSync(recursive: true);
     });
 
     test('préparée : la session est créée et son id gardé', () async {
@@ -266,14 +271,32 @@ void main() {
     });
 
     test(
-      "au démarrage (API 31) : l'installateur d'Android, comme avant",
+      "au démarrage (API 31) : sessions abandonnées, puis l'installateur",
       () async {
         File('${dir.path}/version').writeAsStringSync('9.9.9');
         session().writeAsStringSync('7');
         expect(await installer().installPending('1.0.0'), isTrue);
-        expect(calls, ['install(null)']);
+        // Sinon la copie de l'APK dans la session reste en plus (D-059).
+        expect(calls, ['abandonSessions(null)', 'install(null)']);
+        expect(session().existsSync(), isFalse);
       },
     );
+
+    test(
+      'au démarrage (API 31), déjà installée : sessions abandonnées',
+      () async {
+        File('${dir.path}/version').writeAsStringSync('1.0.0');
+        expect(await installer().installPending('1.0.0'), isFalse);
+        expect(calls, ['abandonSessions(null)']);
+        expect(dir.existsSync(), isFalse);
+      },
+    );
+
+    test('au démarrage (API 30) : aucune session à abandonner', () async {
+      File('${dir.path}/version').writeAsStringSync('1.0.0');
+      expect(await installer(sdk: 30).installPending('1.0.0'), isFalse);
+      expect(calls, isEmpty);
+    });
 
     test('message de fermeture seulement sans confirmation', () {
       expect(installer().closingNotice, contains('va se fermer'));

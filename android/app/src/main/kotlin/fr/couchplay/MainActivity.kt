@@ -87,6 +87,7 @@ class MainActivity : FlutterActivity() {
         // - prepareSession (id gardé ou null) → id ; commitSession (id) :
         //   mise à jour sans confirmation, Android 12+ (SelfUpdate.kt). Le
         //   statut revient vers Dart par sessionStatus({id, status}).
+        // - abandonSessions : abandonne toutes les sessions de l'app.
         updateChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "couchplay/update")
             .apply {
                 setMethodCallHandler { call, result ->
@@ -99,6 +100,14 @@ class MainActivity : FlutterActivity() {
                         )
                         "prepareSession" -> prepareSession(call.arguments as? Int, result)
                         "commitSession" -> commitSession(call.arguments as? Int, result)
+                        "abandonSessions" -> {
+                            // Toutes les sessions de l'app : leur copie de l'APK.
+                            val installer = packageManager.packageInstaller
+                            installer.mySessions.forEach {
+                                runCatching { installer.abandonSession(it.sessionId) }
+                            }
+                            result.success(null)
+                        }
                         else -> result.notImplemented()
                     }
                 }
