@@ -9,6 +9,7 @@ import 'package:couchplay/catalog/series_screen.dart';
 import 'package:couchplay/focus_ring.dart';
 import 'package:couchplay/library/library_store.dart';
 import 'package:couchplay/search/search_screen.dart';
+import 'package:couchplay/television.dart';
 
 import 'package:couchplay/update/updater.dart';
 import 'package:couchplay/update/windows_installer.dart';
@@ -316,6 +317,58 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('télévision : → sur la dernière affiche d\'une rangée ne '
+      'quitte pas la grille', (tester) async {
+    await pumpApp(
+      tester,
+      size: const Size(960, 540),
+      overrides: [televisionProvider.overrideWithValue(true)],
+    );
+    // Une catégorie de deux films sur une rangée : Horizon, puis Marée Haute.
+    await tester.tap(find.byKey(const ValueKey('catalog.categoryPicker')));
+    await settle(tester);
+    final sheetTile = find.byKey(
+      const ValueKey('catalog.categorySheetTile.148'),
+    );
+    await tester.scrollUntilVisible(
+      sheetTile,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(sheetTile);
+    await settle(tester);
+
+    String? poster() {
+      final key = FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PosterTile>()
+          ?.key;
+      return key is ValueKey<String> ? key.value : null;
+    }
+
+    Focus.of(
+      tester.element(
+        find
+            .descendant(
+              of: find.byType(PosterTile).first,
+              matching: find.byType(Column),
+            )
+            .first,
+      ),
+    ).requestFocus();
+    await tester.pump();
+    expect(find.byType(PosterTile), findsNWidgets(2));
+    final first = poster();
+    expect(first, startsWith('catalog.poster.movies-'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle(tester);
+    final last = poster();
+    expect(last, isNot(first));
+    expect(last, startsWith('catalog.poster.movies-'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle(tester);
+    expect(poster(), last);
   });
 
   testWidgets('cocher un pays dans les réglages l\'affiche aussitôt', (

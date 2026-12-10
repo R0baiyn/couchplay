@@ -7,6 +7,7 @@ import '../library/library_store.dart';
 import 'catalog_index.dart';
 import '../server/models.dart';
 import '../poster_tile.dart';
+import '../television.dart';
 import 'versions.dart';
 
 export '../poster_image.dart';
@@ -53,7 +54,11 @@ class SliverPosterGrid extends StatelessWidget {
               spacing: spacing,
               children: [
                 for (var column = 0; column < columns; column++)
-                  Expanded(child: _tile(row * columns + column)),
+                  Expanded(
+                    child: _lastInRow(row, column, columns)
+                        ? _StopRight(child: _tile(row * columns + column))
+                        : _tile(row * columns + column),
+                  ),
               ],
             ),
           ),
@@ -61,6 +66,12 @@ class SliverPosterGrid extends StatelessWidget {
       },
     );
   }
+
+  /// Dernière affiche réelle de la rangée (la dernière rangée peut être
+  /// incomplète).
+  bool _lastInRow(int row, int column, int columns) =>
+      row * columns + column ==
+      ((row + 1) * columns).clamp(0, entries.length) - 1;
 
   Widget _tile(int index) {
     // Dernière rangée incomplète : des cases vides gardent la même largeur.
@@ -73,6 +84,24 @@ class SliverPosterGrid extends StatelessWidget {
       onOpen: onOpen,
     );
   }
+}
+
+/// → sur la dernière affiche d'une rangée : le focus reste en place, sans
+/// partir vers le bouton de catégorie ou l'en-tête.
+class _StopRight extends StatelessWidget {
+  const _StopRight({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (_, event) => arrowDirection(event) == TraversalDirection.right
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored,
+    child: child,
+  );
 }
 
 /// Affiche d'une grille, marquée si l'une de ses versions est dans « Ma
