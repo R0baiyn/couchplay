@@ -401,13 +401,89 @@ void main() {
       return message;
     }
 
-    test('chaîne refusée : peut-être indisponible, pas seulement un autre '
-        'appareil', () {
+    test('chaîne refusée : sans accuser un autre appareil', () {
       expect(
         shown(PlaybackFailed.fromMpv('cplayer: Failed to open segment')),
-        'Le serveur refuse cette chaîne : elle est peut-être indisponible en '
-        'ce moment, ou un autre appareil utilise ton abonnement.',
+        'Le serveur refuse cette chaîne. Réessaie dans un moment.',
       );
+    });
+
+    /// Réponses à la lecture de l'abonnement, à donner à la main.
+    late List<Completer<bool>> reads;
+    LiveTuner reading(List<Channel> channels) {
+      reads = [];
+      return LiveTuner(
+        channels: channels,
+        start: channels[0],
+        open: (channel, _) async {
+          if (fail?.call(channel) case final Object error) throw error;
+        },
+        connectionsFull: () => (reads..add(Completer())).last.future,
+      )..start();
+    }
+
+    const refused = 'Le serveur refuse cette chaîne. Réessaie dans un moment.';
+
+    test('compte à sa limite : le message d\'abord, la phrase en plus quand '
+        'la lecture répond', () {
+      fakeAsync((async) {
+        fail = (_) => const PlaybackFailed();
+        final t = reading(twelve);
+        async.flushMicrotasks();
+        expect(t.error, refused);
+        expect(reads, hasLength(1));
+
+        reads.single.complete(true);
+        async.flushMicrotasks();
+        expect(t.error, '$refused ${PlaybackFailed.inUse}');
+        async.elapse(const Duration(minutes: 5));
+        expect(reads, hasLength(1), reason: 'aucune relance seule');
+
+        t.retry();
+        async.flushMicrotasks();
+        expect(reads, hasLength(2), reason: 'une lecture par refus');
+      });
+    });
+
+    test('compte sous sa limite : le message seul', () {
+      fakeAsync((async) {
+        fail = (_) => const PlaybackFailed();
+        final t = reading(twelve);
+        async.flushMicrotasks();
+        reads.single.complete(false);
+        async.flushMicrotasks();
+        expect(t.error, refused);
+      });
+    });
+
+    test('réponse arrivée après un zapping : rien ne change', () {
+      fakeAsync((async) {
+        fail = (channel) =>
+            channel.id == '9001' ? const PlaybackFailed() : null;
+        final t = reading(twelve);
+        async.flushMicrotasks();
+        t.zap(1);
+        reads.single.complete(true);
+        async.flushMicrotasks();
+        expect(t.error, isNull);
+        async.elapse(LiveTuner.zapDelay);
+        expect(t.error, isNull);
+      });
+    });
+
+    test('réseau, format et décodeur : l\'abonnement n\'est pas lu', () {
+      fakeAsync((async) {
+        for (final failure in const [
+          PlaybackFailed(network: true),
+          PlaybackFailed(unreadable: true),
+          PlaybackFailed(unreadable: true, decoderRefused: true),
+        ]) {
+          fail = (_) => failure;
+          reading(twelve);
+          async.flushMicrotasks();
+          expect(reads, isEmpty);
+        }
+      });
     });
 
     test('réseau, format et décodeur : les mêmes messages qu\'un film', () {

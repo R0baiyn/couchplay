@@ -103,6 +103,7 @@ void main() {
     WidgetTester tester, {
     bool television = false,
     bool refuse = false,
+    bool full = false,
   }) async {
     player = FakePlayer()..refuse = refuse;
     tester.view.physicalSize = const Size(1280, 720);
@@ -135,6 +136,7 @@ void main() {
             AccountFiles(Directory('${root.path}/accounts')),
           ),
           playbackProvider.overrideWithValue(playback),
+          connectionsFullProvider.overrideWithValue(() async => full),
           downloadsProvider.overrideWith(FakeDownloads.new),
           televisionProvider.overrideWithValue(television),
           guideProvider.overrideWith(() => FixedGuide(_guide)),
@@ -407,6 +409,22 @@ void main() {
     await key(tester, LogicalKeyboardKey.arrowDown);
     await afterZap(tester);
     expect(player.urls.last, _url('9004'));
+    await close(tester);
+  });
+
+  testWidgets('refus d\'un compte à sa limite : le message le dit en '
+      'plus', (tester) async {
+    await open(tester, refuse: true, full: true);
+    await run(tester, const Duration(seconds: 1));
+    await run(tester, const Duration(seconds: 1));
+    await run(tester);
+
+    expect(
+      find.textContaining(
+        '${LiveTuner.refusedMessage} ${PlaybackFailed.inUse}',
+      ),
+      findsOneWidget,
+    );
     await close(tester);
   });
 

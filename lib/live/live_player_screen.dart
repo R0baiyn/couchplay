@@ -65,6 +65,7 @@ class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
       channels: widget.channels,
       start: widget.channel,
       open: _open,
+      connectionsFull: ref.read(connectionsFullProvider),
       // Une chaîne a vraiment démarré, d'où que vienne le lecteur (liste,
       // grille, accueil, recherche) : en tête des récentes du compte.
       onWatched: (channel) {

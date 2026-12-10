@@ -21,13 +21,15 @@ import 'channel.dart';
 ///   pendant l'aperçu : pas de reconnexion, la chaîne affichée s'ouvrira à la
 ///   fin de l'attente (même si c'est celle qui s'est coupée) ;
 /// - refus du serveur : son message, sans autre essai que ceux de
-///   `Playback.open` (comme un film) ; pendant l'aperçu, aucun message.
+///   `Playback.open` (comme un film), complété si le compte est à sa limite
+///   (D-113) ; pendant l'aperçu, aucun message.
 final class LiveTuner extends ChangeNotifier {
   LiveTuner({
     required List<Channel> channels,
     required Channel start,
     required this._open,
     this._onWatched,
+    this._connectionsFull = neverFull,
   }) {
     final index = channels.indexWhere((c) => c.id == start.id);
     _channels = index < 0 ? [start] : channels;
@@ -48,17 +50,16 @@ final class LiveTuner extends ChangeNotifier {
       'La chaîne s\'est coupée : le réseau a lâché, ou un autre appareil '
       'utilise peut-être ton abonnement.';
 
-  /// Chaîne refusée à l'ouverture : plus souvent en panne chez le fournisseur
-  /// qu'un autre appareil, le message des films tromperait.
+  /// Chaîne refusée à l'ouverture : celui des films, au nom près.
   static const refusedMessage =
-      'Le serveur refuse cette chaîne : elle est peut-être indisponible en '
-      'ce moment, ou un autre appareil utilise ton abonnement.';
+      'Le serveur refuse cette chaîne. Réessaie dans un moment.';
 
   /// Ouvre le flux de la chaîne. Après chaque attente (adresse à résoudre),
   /// `current()` faux : un zapping ou un arrêt est passé, ne rien ouvrir
   /// (lever `PlaybackAbandoned`).
   final Future<void> Function(Channel channel, bool Function() current) _open;
   final void Function(Channel)? _onWatched;
+  final Future<bool> Function() _connectionsFull;
   late final List<Channel> _channels;
   late int _index;
 
@@ -187,17 +188,23 @@ final class LiveTuner extends ChangeNotifier {
     } on Exception catch (e) {
       if (!current()) return;
       _failed(switch (e) {
-        PlaybackFailed(
-          unreadable: false,
-          network: false,
-          decoderRefused: false,
-        ) =>
-          refusedMessage,
+        PlaybackFailed(refused: true) => refusedMessage,
         PlaybackFailed() => e.message,
         NameNotResolved() => e.message,
         _ => const PlaybackFailed().message,
       });
+      if (_error == refusedMessage) unawaited(_explainRefusal(generation));
     }
+  }
+
+  /// Chaîne refusée : l'abonnement est lu une fois, la phrase en plus s'il
+  /// est pris. Rien si le message n'est plus celui de l'ouverture
+  /// [generation].
+  Future<void> _explainRefusal(int generation) async {
+    final full = await _connectionsFull();
+    if (!full || _stopped || generation != _generation) return;
+    if (_error != refusedMessage) return;
+    _setError('$refusedMessage ${PlaybackFailed.inUse}');
   }
 
   /// La chaîne en cours n'a pas pu s'ouvrir. Pendant l'aperçu, pas de

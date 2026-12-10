@@ -183,6 +183,8 @@ void main() {
     await waitFor(tester, byKey('live.channel.9001'));
     await tester.tap(byKey('live.channel.9001'));
     await waitFor(tester, byKey('live.player.error'));
+    // La phrase arrive avec la lecture de l'abonnement, après le message.
+    await waitFor(tester, find.textContaining('un autre appareil'));
     expect(find.textContaining('un autre appareil'), findsOneWidget);
 
     await flushJournal();
