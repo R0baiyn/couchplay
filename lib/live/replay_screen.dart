@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../catalog/category_view.dart';
 import '../catalog/player_launch.dart';
 import '../focus_ring.dart';
+import '../focus_scroll.dart';
 import '../format.dart';
 import '../library/library_store.dart';
 import '../poster_image.dart';
@@ -45,9 +46,18 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen> {
   /// à chaque changement de jour.
   final _first = FocusNode(debugLabel: 'premier programme');
 
+  /// Nœud de chaque puce de jour : ↑ depuis la liste vise celle du jour.
+  final _days = <int, FocusNode>{};
+
+  FocusNode _dayNode(int day) =>
+      _days.putIfAbsent(day, () => FocusNode(debugLabel: 'jour $day'));
+
   @override
   void dispose() {
     _first.dispose();
+    for (final node in _days.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -129,18 +139,22 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              spacing: 8,
-              children: [
-                for (final (i, date) in days.indexed)
-                  ChoiceChip(
-                    key: ValueKey('live.replay.day.$i'),
-                    label: FocusRing(child: Text(replayDayLabel(date, now))),
-                    selected: i == day,
-                    showCheckmark: false,
-                    onSelected: (_) => _select(i),
-                  ),
-              ],
+            child: FocusSelectedOnEntry(
+              selected: _dayNode(day),
+              child: Row(
+                spacing: 8,
+                children: [
+                  for (final (i, date) in days.indexed)
+                    ChoiceChip(
+                      key: ValueKey('live.replay.day.$i'),
+                      focusNode: _dayNode(i),
+                      label: FocusRing(child: Text(replayDayLabel(date, now))),
+                      selected: i == day,
+                      showCheckmark: false,
+                      onSelected: (_) => _select(i),
+                    ),
+                ],
+              ),
             ),
           ),
           Expanded(

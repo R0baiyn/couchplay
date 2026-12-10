@@ -380,6 +380,25 @@ void main() {
       expect(focused(), 'En direct');
     });
 
+    testWidgets('↑ depuis la liste va à la puce du jour choisi, pas à la '
+        'plus proche', (tester) async {
+      await pump(tester);
+      String? chip() {
+        final key = FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<ChoiceChip>()
+            ?.key;
+        return key is ValueKey<String> ? key.value : null;
+      }
+
+      for (final day in [1, 2]) {
+        await press(tester, LogicalKeyboardKey.arrowRight);
+        await press(tester, LogicalKeyboardKey.arrowUp);
+        expect(chip(), 'live.replay.day.$day');
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(chip(), isNull, reason: 'retour dans la liste');
+      }
+    });
+
     testWidgets('↑ vers les jours : la puce qui a le focus a l’anneau '
         '(D-006)', (tester) async {
       await pump(tester);
