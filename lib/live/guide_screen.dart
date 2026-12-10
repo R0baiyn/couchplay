@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../focus_scroll.dart';
 import '../server/models.dart';
 import '../television.dart';
 import 'channel.dart';
@@ -9,6 +8,7 @@ import 'guide_cell_view.dart';
 import 'guide_detail_dialog.dart';
 import 'guide_grid_view.dart';
 import 'guide_layout.dart';
+import 'guide_scroll.dart';
 import 'live_player_screen.dart';
 import 'live_providers.dart';
 
@@ -158,50 +158,20 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
     final layout = _layout;
     final h = _horizontal.position;
     final v = _vertical.position;
-    final dx =
-        (horizontal ??
-                GuideLayout.reveal(
-                  h.pixels,
-                  h.viewportDimension,
-                  layout.left(row, slot),
-                  layout.right(row, slot),
-                ))
-            .clamp(h.minScrollExtent, h.maxScrollExtent);
-    final dy = GuideLayout.reveal(
-      v.pixels,
-      v.viewportDimension,
-      row * GuideLayout.rowHeight,
-      (row + 1) * GuideLayout.rowHeight,
-    ).clamp(v.minScrollExtent, v.maxScrollExtent);
+    final (dx, dy) = guideOffsets(layout, h, v, row, slot, at: horizontal);
     if (!keepAnchor) _anchor = layout.anchorOf(row, slot, dx);
     _row = row;
     _slot = slot;
-    final node = _nodes[(row, slot)];
-    if (!focus) {
-      h.jumpTo(dx);
-      v.jumpTo(dy);
-      return;
-    }
-    if (animate && node != null) {
-      node.requestFocus();
-      for (final (position, to) in [(h, dx), (v, dy)]) {
-        if (position.pixels != to) {
-          position.animateTo(
-            to,
-            duration: focusScrollDuration,
-            curve: focusScrollCurve,
-          );
-        }
-      }
-      return;
-    }
-    // La case n'est pas construite : on y saute, elle prend le focus à
-    // l'image suivante.
-    h.jumpTo(dx);
-    v.jumpTo(dy);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _nodes[(_row, _slot)]?.requestFocus();
-    });
+    scrollGuide(
+      (h, dx),
+      (v, dy),
+      node: _nodes[(row, slot)],
+      focus: focus,
+      animate: animate,
+      focusWhenBuilt: () {
+        if (mounted) _nodes[(_row, _slot)]?.requestFocus();
+      },
+    );
   }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
