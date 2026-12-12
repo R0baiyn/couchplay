@@ -74,7 +74,7 @@ final class _FakeInstaller implements Installer {
   }
 
   @override
-  Future<void> installNow() async => installs++;
+  Future<void> installNow({void Function()? onFailed}) async => installs++;
 
   /// Nombre d'appels à [installOnLeave].
   var leaves = 0;

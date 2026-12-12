@@ -276,6 +276,45 @@ void main() {
       expect(calls, isEmpty);
     });
 
+    // `onFailed` : l'app ne se fermera pas, le dialogue retire son message.
+    // 2 : bloquée (vérificateur de paquets, dont Play Protect) ; 3 :
+    // annulée ou refusée.
+    for (final code in [1, 2, 3, 4, 5, 6, 7]) {
+      test('statut $code : onFailed une seule fois', () async {
+        var failed = 0;
+        await installer().installNow(onFailed: () => failed++);
+        await status(7, -1); // STATUS_PENDING_USER_ACTION
+        expect(failed, 0, reason: "l'écran d'Android attend la réponse");
+        await status(7, code);
+        await status(7, code);
+        expect(failed, 1);
+      });
+    }
+
+    test('statut 0 (réussite) : pas de onFailed', () async {
+      var failed = 0;
+      await installer().installNow(onFailed: () => failed++);
+      await status(7, 0);
+      expect(failed, 0);
+    });
+
+    test("session impossible, installateur d'Android : onFailed", () async {
+      failing.add('commitSession');
+      var failed = 0;
+      await installer().installNow(onFailed: () => failed++);
+      expect(failed, 1);
+      expect(calls.last, 'install(null)');
+    });
+
+    test('« Plus tard » ensuite : aucun onFailed', () async {
+      var failed = 0;
+      final subject = installer();
+      await subject.installNow(onFailed: () => failed++);
+      await subject.installOnLeave();
+      await status(7, 3);
+      expect(failed, 0);
+    });
+
     // D-111 remplace D-109 : au démarrage, plus d'installateur ouvert de
     // lui-même ; la vérification qui suit propose de nouveau le dialogue.
     test(

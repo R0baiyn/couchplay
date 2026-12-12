@@ -136,17 +136,28 @@ Future<void> showUpdateDialog(
       ),
     ),
   );
+  // L'échec d'Android arrive avant ou après le message de fermeture.
+  var failed = false;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? notice;
   try {
     // Windows ferme l'app ici ; Android ouvre son installateur par-dessus,
     // ou installe et ferme l'app quelques secondes plus tard : redit.
-    await updater.installNow(update);
+    await updater.installNow(
+      update,
+      onFailed: () {
+        failed = true;
+        notice?.close();
+      },
+    );
     navigator.pop();
-    if (closing != null) {
+    if (closing != null && !failed) {
       // Tenu jusqu'à la fermeture : Android installe en ~25 s sur un
       // appareil lent (émulateur arm64 traduit, S096).
-      messenger.showSnackBar(
+      final shown = notice = messenger.showSnackBar(
         SnackBar(content: Text(closing), duration: const Duration(minutes: 1)),
       );
+      // Un message déjà parti ne se ferme plus : `close` lèverait.
+      unawaited(shown.closed.then((_) => notice = null));
     }
   } on Object catch (e, stack) {
     // Toute erreur, pas seulement une Exception : la fenêtre de progression

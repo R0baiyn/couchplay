@@ -74,7 +74,7 @@ final class _FakeInstaller implements Installer {
       preparedSums.add('${await sha256OfFile(package)} $sha256');
 
   @override
-  Future<void> installNow() async => installs++;
+  Future<void> installNow({void Function()? onFailed}) async => installs++;
 
   @override
   Future<void> installOnLeave() async {}

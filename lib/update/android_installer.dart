@@ -227,8 +227,19 @@ final class AndroidInstaller implements Installer {
   /// s'ouvre sur l'app partie.
   var _quiet = false;
 
+  /// `onFailed` du dernier [installNow], pas encore appelé.
+  void Function()? _onFailed;
+
+  /// L'app ne se fermera pas : dit une fois.
+  void _failed() {
+    final onFailed = _onFailed;
+    _onFailed = null;
+    onFailed?.call();
+  }
+
   @override
-  Future<void> installNow() async {
+  Future<void> installNow({void Function()? onFailed}) async {
+    _onFailed = onFailed;
     await _delete(_leave);
     if (_selfUpdate) {
       try {
@@ -247,6 +258,8 @@ final class AndroidInstaller implements Installer {
         await _forgetSession();
       }
     }
+    // Android demandera une confirmation : pas de fermeture d'office.
+    _failed();
     await _openInstaller();
   }
 
@@ -261,6 +274,7 @@ final class AndroidInstaller implements Installer {
     try {
       final id = await _prepareSession();
       _quiet = true;
+      _onFailed = null;
       _channel.setMethodCallHandler(_onStatus);
       await _leave.writeAsString('$id');
       await _channel.invokeMethod<void>('armSession');
@@ -273,17 +287,17 @@ final class AndroidInstaller implements Installer {
 
   /// Statut d'une session validée (`sessionStatus` de `MainActivity.kt`).
   /// Confirmation demandée (-1) : l'écran d'Android est déjà ouvert (sauf
-  /// en quittant) ; réussite (0) : Android ferme l'app ; annulée sur cet
-  /// écran : rien. Tout autre échec : l'installateur du système, sauf en
-  /// quittant.
+  /// en quittant) ; réussite (0) : Android ferme l'app. Échec : l'app reste,
+  /// [_failed] le dit, puis l'installateur du système s'ouvre, sauf si elle a
+  /// été annulée sur cet écran. En quittant : rien.
   Future<void> _onStatus(MethodCall call) async {
     if (call.method != 'sessionStatus') return;
     final args = call.arguments as Map<Object?, Object?>;
     final status = args['status'];
     log('Mise à jour : session ${args['id']} : statut $status');
-    if (!_quiet && status is int && status > 0 && status != _aborted) {
-      await _openInstaller();
-    }
+    if (_quiet || status is! int || status <= 0) return;
+    _failed();
+    if (status != _aborted) await _openInstaller();
   }
 
   /// Ouvre l'installateur du système sur l'APK : Android demande une

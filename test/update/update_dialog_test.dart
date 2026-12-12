@@ -19,6 +19,7 @@ final class _FakeInstaller implements Installer {
     this.signed = false,
     this.free,
     this.closingNotice,
+    this.refused = false,
   });
 
   @override
@@ -32,6 +33,12 @@ final class _FakeInstaller implements Installer {
 
   /// [installNow] lève l'erreur d'Android sans installateur.
   final bool fails;
+
+  /// [installNow] dit avant de revenir que l'app ne se fermera pas.
+  final bool refused;
+
+  /// Reçu par [installNow], à appeler quand Android annonce l'échec.
+  void Function()? onFailed;
 
   var installs = 0;
   var prepares = 0;
@@ -53,8 +60,10 @@ final class _FakeInstaller implements Installer {
       prepares++;
 
   @override
-  Future<void> installNow() async {
+  Future<void> installNow({void Function()? onFailed}) async {
     installs++;
+    this.onFailed = onFailed;
+    if (refused) onFailed?.call();
     if (fails) throw PlatformException(code: 'install');
   }
 
@@ -106,6 +115,7 @@ void main() {
     int? free,
     FakeAdapter? adapter,
     String? closingNotice,
+    bool refused = false,
   }) async {
     final installer = _FakeInstaller(
       Directory('${work.path}${Platform.pathSeparator}update'),
@@ -113,6 +123,7 @@ void main() {
       signed: signed,
       free: free,
       closingNotice: closingNotice,
+      refused: refused,
     );
     final updater = Updater(
       version: '0.1.0',
@@ -182,6 +193,57 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('message de fermeture : retiré dès que la session échoue', (
+    tester,
+  ) async {
+    final (_, installer) = await open(tester, closingNotice: 'Va se fermer.');
+    await tester.tap(find.byKey(const ValueKey('update.install')));
+    await waitFor(tester, () => installer.installs > 0);
+    expect(find.byType(SnackBar), findsOneWidget);
+
+    installer.onFailed!();
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('échec annoncé avant le message : jamais affiché', (
+    tester,
+  ) async {
+    final (_, installer) = await open(
+      tester,
+      closingNotice: 'Va se fermer.',
+      refused: true,
+    );
+    await tester.tap(find.byKey(const ValueKey('update.install')));
+    await waitFor(tester, () => installer.installs > 0);
+    expect(find.textContaining('Téléchargement'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('message de fermeture : reste tant que rien n\'échoue', (
+    tester,
+  ) async {
+    final (_, installer) = await open(tester, closingNotice: 'Va se fermer.');
+    await tester.tap(find.byKey(const ValueKey('update.install')));
+    await waitFor(tester, () => installer.installs > 0);
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsOneWidget);
+  });
+
+  testWidgets('échec après la fin du message : sans erreur', (tester) async {
+    final (_, installer) = await open(tester, closingNotice: 'Va se fermer.');
+    await tester.tap(find.byKey(const ValueKey('update.install')));
+    await waitFor(tester, () => installer.installs > 0);
+    await tester.pump(const Duration(minutes: 1, seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+
+    installer.onFailed!();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('sans message de fermeture : ni avant, ni après', (tester) async {
