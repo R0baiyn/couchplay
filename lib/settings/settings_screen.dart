@@ -11,6 +11,7 @@ import '../television.dart';
 import '../update/update_dialog.dart';
 import '../update/updater.dart';
 import 'advanced_settings_screen.dart';
+import 'tv_license_page.dart';
 
 /// Roue des réglages : en haut à droite des onglets, ou en bas du rail, avec
 /// son libellé comme les onglets.
@@ -139,6 +140,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const Divider(),
           const _VersionTile(),
+          const _LicensesTile(),
         ],
       ),
     );
@@ -175,6 +177,36 @@ class _DeleteWatchedTile extends ConsumerWidget {
       subtitle: const Text('Supprime la vidéo téléchargée après la lecture'),
       value: ref.watch(appSettingsProvider.select((s) => s.deleteWatched)),
       onChanged: ref.read(appSettingsProvider.notifier).setDeleteWatched,
+    );
+  }
+}
+
+/// D-123 : licences des paquets Dart et des bibliothèques natives
+/// (`flutter: licenses:` du pubspec).
+class _LicensesTile extends ConsumerWidget {
+  const _LicensesTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ListTile(
+      key: const ValueKey('settings.licenses'),
+      leading: const Icon(Icons.description_outlined),
+      title: const FocusRing(child: Text('Licences')),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () {
+        final page = LicensePage(
+          applicationName: 'CouchPlay',
+          applicationVersion: ref.read(appVersionProvider),
+          applicationLegalese: '© 2026 R0baiyn. Tous droits réservés.',
+        );
+        final tv = ref.read(televisionProvider);
+        Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => tv ? TvLicensePage(child: page) : page,
+          ),
+        );
+      },
     );
   }
 }
