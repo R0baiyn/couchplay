@@ -6,7 +6,8 @@ import 'package:media_kit/media_kit.dart';
 
 import '../format.dart';
 
-/// Barre de progression : `écoulé / durée`, curseur, `-restant`.
+/// Barre de progression : `écoulé / durée`, curseur, `-restant`. Durée pas
+/// encore connue : `--:--` à la place de la durée et du restant.
 class PlayerProgressBar extends StatefulWidget {
   const PlayerProgressBar({
     super.key,
@@ -109,6 +110,9 @@ class PlayerProgressBarState extends State<PlayerProgressBar> {
       builder: (context, total) {
         final file = (total.data ?? 0).toDouble();
         final max = widget.length?.inSeconds.toDouble() ?? file;
+        String fromLength(String prefix, double seconds) => max > 0
+            ? '$prefix${formatTime(Duration(seconds: seconds.round()))}'
+            : '--:--';
         return StreamBuilder<int>(
           stream: _seconds,
           initialData: player.state.position.inSeconds,
@@ -123,7 +127,7 @@ class PlayerProgressBarState extends State<PlayerProgressBar> {
                 ),
                 const Text(' / '),
                 Text(
-                  formatTime(Duration(seconds: max.round())),
+                  fromLength('', max),
                   key: const ValueKey('player.duration'),
                 ),
                 Expanded(
@@ -145,7 +149,7 @@ class PlayerProgressBarState extends State<PlayerProgressBar> {
                   ),
                 ),
                 Text(
-                  '-${formatTime(Duration(seconds: (max - current).round()))}',
+                  fromLength('-', max - current),
                   key: const ValueKey('player.remaining'),
                 ),
               ],

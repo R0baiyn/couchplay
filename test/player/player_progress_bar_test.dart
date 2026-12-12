@@ -18,8 +18,18 @@ class _FakePlayer implements Player {
 
   final _positions = StreamController<Duration>.broadcast();
 
+  final _durations = StreamController<Duration>.broadcast();
+
   @override
-  late final PlayerStream stream = _Streams(_positions.stream);
+  late final PlayerStream stream = _Streams(
+    _positions.stream,
+    _durations.stream,
+  );
+
+  void lasts(Duration duration) {
+    state = PlayerState(duration: duration, position: state.position);
+    _durations.add(duration);
+  }
 
   /// Comme libmpv : l'état change, puis le flux le dit.
   void moveTo(Duration position) {
@@ -32,9 +42,13 @@ class _FakePlayer implements Player {
 }
 
 class _Streams implements PlayerStream {
-  _Streams(this._position);
+  _Streams(this._position, this._duration);
 
   final Stream<Duration> _position;
+  final Stream<Duration> _duration;
+
+  @override
+  Stream<Duration> get duration => _duration;
 
   @override
   Stream<Duration> get position => _position;
@@ -92,6 +106,30 @@ void main() {
       tester.getRect(byKey('player.remaining')).left,
       greaterThanOrEqualTo(bar.right - 1),
     );
+  });
+
+  testWidgets('durée inconnue : --:--, puis la durée dès qu\'elle arrive', (
+    tester,
+  ) async {
+    final player = _FakePlayer(duration: Duration.zero);
+    await pump(tester, player);
+    expect(text(tester, 'player.elapsed'), '0:00');
+    expect(text(tester, 'player.duration'), '--:--');
+    expect(text(tester, 'player.remaining'), '--:--');
+
+    player.lasts(const Duration(minutes: 90));
+    await tester.pump();
+    expect(text(tester, 'player.duration'), '1:30:00');
+    expect(text(tester, 'player.remaining'), '-1:30:00');
+  });
+
+  testWidgets('replay : durée du programme connue avant celle du fichier', (
+    tester,
+  ) async {
+    final player = _FakePlayer(duration: Duration.zero);
+    await pump(tester, player, length: const Duration(minutes: 45));
+    expect(text(tester, 'player.duration'), '45:00');
+    expect(text(tester, 'player.remaining'), '-45:00');
   });
 
   testWidgets('au-delà d\'une heure : 1:05:09 / 2:10:00, -1:04:51', (
