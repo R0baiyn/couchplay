@@ -36,3 +36,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # D-123 : libmpv, FFmpeg et les bibliothèques natives, absents des licences
+  # que Flutter rassemble depuis les paquets.
+  licenses:
+    - licenses/libmpv-ffmpeg.txt
+    - licenses/composants.txt
