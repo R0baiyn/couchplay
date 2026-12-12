@@ -11,7 +11,7 @@ import '../television.dart';
 import '../update/update_dialog.dart';
 import '../update/updater.dart';
 import 'advanced_settings_screen.dart';
-import 'tv_license_page.dart';
+import 'tv_license_view.dart';
 
 /// Roue des réglages : en haut à droite des onglets, ou en bas du rail, avec
 /// son libellé comme les onglets.
@@ -203,7 +203,7 @@ class _LicensesTile extends ConsumerWidget {
         Navigator.push(
           context,
           MaterialPageRoute<void>(
-            builder: (_) => tv ? TvLicensePage(child: page) : page,
+            builder: (_) => tv ? TvLicenseView(child: page) : page,
           ),
         );
       },

@@ -5,8 +5,8 @@ import 'package:flutter/services.dart';
 /// volets (dès 840 dp, donc sur une TV), rien dans le texte ne prend le focus :
 /// il ne défile pas. Sous 840 dp, elle passe en pages successives, et haut et
 /// bas font défiler le texte quand le focus n'a plus où aller.
-class TvLicensePage extends StatelessWidget {
-  const TvLicensePage({super.key, required this.child});
+class TvLicenseView extends StatelessWidget {
+  const TvLicenseView({super.key, required this.child});
 
   /// La [LicensePage].
   final Widget child;
