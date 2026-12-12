@@ -13,8 +13,7 @@ import 'updater.dart';
 /// installateur) ;
 /// « Plus tard » la télécharge en fond, et elle s'installe à la fermeture
 /// (Windows), en quittant l'app (Android 12+, [Updater.later]) ou au
-/// prochain démarrage (Android plus ancien). Sous Linux, rien ne se
-/// télécharge : « Ouvrir la page » ouvre la release dans le navigateur.
+/// prochain démarrage (Android plus ancien).
 /// Trop peu de place (Android) : « Mettre à jour » prévient par
 /// [confirmSpace] avant tout téléchargement ; « Plus tard » ou fermer la
 /// fenêtre abandonne la mise à jour, sans rien télécharger (D-068).
@@ -23,9 +22,6 @@ Future<void> showUpdateDialog(
   Updater updater,
   Update update,
 ) async {
-  if (updater.installer.openPage case final openPage?) {
-    return _showPageDialog(context, openPage, update);
-  }
   final closing = updater.installer.closingNotice;
   final now = await showDialog<bool>(
     context: context,
@@ -233,43 +229,3 @@ Future<void> showUpdateDoneDialog(BuildContext context, UpdateDone done) =>
 
 /// Tout échec de la mise à jour, signature refusée comprise.
 const _impossible = "Mise à jour impossible pour l'instant.";
-
-Future<void> _showPageDialog(
-  BuildContext context,
-  Future<void> Function(Uri page) openPage,
-  Update update,
-) async {
-  final page = update.page;
-  final open = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text('Version ${update.version} disponible'),
-      content: update.notes.isEmpty
-          ? null
-          : SingleChildScrollView(
-              child: Text(update.notes, key: const ValueKey('update.notes')),
-            ),
-      actions: [
-        TextButton(
-          key: const ValueKey('update.later'),
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Plus tard'),
-        ),
-        if (page != null)
-          FilledButton(
-            key: const ValueKey('update.openPage'),
-            autofocus: true,
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Ouvrir la page'),
-          ),
-      ],
-    ),
-  );
-  if (open != true || page == null) return;
-  try {
-    await openPage(page);
-  } on Exception catch (e) {
-    // Sans xdg-open, l'app continue : la release reste sur GitHub.
-    log('Ouverture de la page de mise à jour', error: '${e.runtimeType}: $e');
-  }
-}

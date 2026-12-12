@@ -31,7 +31,6 @@ final class Update implements StartupOffer {
     required this.notes,
     required this.asset,
     required this.size,
-    this.page,
   });
 
   /// Sans le `v` du tag : `0.1.1`.
@@ -44,10 +43,6 @@ final class Update implements StartupOffer {
   /// Taille annoncée par GitHub, en octets : un téléchargement d'une autre
   /// taille est refusé.
   final int size;
-
-  /// Page de la release sur GitHub, `null` si elle n'y est pas en HTTPS :
-  /// Linux l'ouvre dans le navigateur.
-  final Uri? page;
 }
 
 /// Numéros d'une version : `v0.1.10+3` donne `[0, 1, 10]`. `null` si le
@@ -105,18 +100,11 @@ Update? updateFrom(
     final url = link is String ? Uri.tryParse(link) : null;
     if (url == null || !isAllowedDownload(url) || size is! int) continue;
     final notes = json['body'];
-    final page = switch (json['html_url']) {
-      final String link => Uri.tryParse(link),
-      _ => null,
-    };
     return Update(
       version: tag.replaceFirst(RegExp('^v'), ''),
       notes: notes is String ? notes.trim() : '',
       asset: url,
       size: size,
-      page: page != null && page.scheme == 'https' && page.host == 'github.com'
-          ? page
-          : null,
     );
   }
   return null;
@@ -155,11 +143,6 @@ ShortOfSpace? spaceShortfall(
 abstract interface class Installer {
   /// Fin du nom du fichier de cette variante : `-windows-setup.exe`…
   String get assetSuffix;
-
-  /// Ouvre la page de la release quand l'app ne s'installe pas seule
-  /// (Linux) : le dialogue ne propose que cette page, et ni [prepared] ni
-  /// [installNow] ne sont appelés. `null` quand l'app s'installe seule.
-  Future<void> Function(Uri page)? get openPage;
 
   /// Le fichier n'est confié à [prepared] que s'il figure, avec sa somme,
   /// dans la liste signée de sa release (`SHA256SUMS`, voir

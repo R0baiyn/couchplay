@@ -106,9 +106,6 @@ final class AndroidInstaller implements Installer {
   @override
   final String assetSuffix;
 
-  @override
-  Future<void> Function(Uri page)? get openPage => null;
-
   /// Android vérifie lui-même la signature de l'APK.
   @override
   bool get signed => false;

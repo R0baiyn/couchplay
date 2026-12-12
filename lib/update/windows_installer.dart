@@ -50,9 +50,6 @@ final class WindowsInstaller implements Installer {
   String get assetSuffix =>
       portable ? '-windows-portable.zip' : '-windows-setup.exe';
 
-  @override
-  Future<void> Function(Uri page)? get openPage => null;
-
   /// Rien ne vérifie l'installateur ni le zip après nous : il est lancé en
   /// silencieux.
   @override

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:couchplay/logging.dart';
-import 'package:couchplay/update/linux_installer.dart';
 import 'package:couchplay/update/update_dialog.dart';
 import 'package:couchplay/update/updater.dart';
 import 'package:dio/dio.dart';
@@ -39,9 +38,6 @@ final class _FakeInstaller implements Installer {
 
   @override
   String get assetSuffix => '-android-arm64.apk';
-
-  @override
-  Future<void> Function(Uri page)? get openPage => null;
 
   @override
   final bool signed;
@@ -454,81 +450,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(installer.installs, 0);
       expect(find.byType(SnackBar), findsNothing);
-    });
-  });
-
-  group('Linux', () {
-    final page = Uri.parse(
-      'https://github.com/R0baiyn/couchplay/releases/tag/v0.1.1',
-    );
-
-    /// La fenêtre ouverte sous Linux : [opened] reçoit chaque page ouverte.
-    Future<void> openLinux(
-      WidgetTester tester,
-      List<Uri> opened, {
-      Uri? releasePage,
-    }) async {
-      final updater = Updater(
-        version: '0.1.0',
-        installer: LinuxInstaller(open: (url) async => opened.add(url)),
-        adapter: FakeAdapter((_) async => fail('aucun téléchargement')),
-      );
-      final linuxUpdate = Update(
-        version: '0.1.1',
-        notes: 'Nouveautés',
-        asset: Uri.parse('https://github.com/R0baiyn/couchplay/x.tar.gz'),
-        size: 3,
-        page: releasePage,
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                key: const ValueKey('test.open'),
-                onPressed: () =>
-                    showUpdateDialog(context, updater, linuxUpdate),
-                child: const Text('Ouvrir'),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.byKey(const ValueKey('test.open')));
-      await tester.pumpAndSettle();
-      expect(find.text('Version 0.1.1 disponible'), findsOneWidget);
-      expect(find.text('Nouveautés'), findsOneWidget);
-      expect(find.byKey(const ValueKey('update.notes')), findsOneWidget);
-      expect(find.byKey(const ValueKey('update.install')), findsNothing);
-    }
-
-    testWidgets('« Ouvrir la page » : la release, sans téléchargement', (
-      tester,
-    ) async {
-      final opened = <Uri>[];
-      await openLinux(tester, opened, releasePage: page);
-      await tester.tap(find.byKey(const ValueKey('update.openPage')));
-      await tester.pumpAndSettle();
-      expect(opened, [page]);
-      expect(find.text('Version 0.1.1 disponible'), findsNothing);
-      expect(find.textContaining('Téléchargement'), findsNothing);
-    });
-
-    testWidgets("« Plus tard » : rien d'ouvert ni de téléchargé", (
-      tester,
-    ) async {
-      final opened = <Uri>[];
-      await openLinux(tester, opened, releasePage: page);
-      await tester.tap(find.byKey(const ValueKey('update.later')));
-      await tester.pumpAndSettle();
-      expect(opened, isEmpty);
-      expect(find.text('Version 0.1.1 disponible'), findsNothing);
-      expect(find.byType(SnackBar), findsNothing);
-    });
-
-    testWidgets("sans page sûre : pas de bouton pour l'ouvrir", (tester) async {
-      await openLinux(tester, []);
-      expect(find.byKey(const ValueKey('update.openPage')), findsNothing);
     });
   });
 }

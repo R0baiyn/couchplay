@@ -57,9 +57,6 @@ final class _FakeInstaller implements Installer {
   String get assetSuffix => '-windows-setup.exe';
 
   @override
-  Future<void> Function(Uri page)? get openPage => null;
-
-  @override
   bool get signed => true;
 
   @override
