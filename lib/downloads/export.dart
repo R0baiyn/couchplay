@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -62,6 +63,14 @@ final class ExportException implements Exception {
   String toString() => 'ExportException: $message';
 }
 
+/// Numéro de l'export : chacun a ses propres `.part`, aucun autre ne les teste.
+var _exports = 0;
+
+/// Tour en cours du choix du nom final et du renommage, un export à la fois :
+/// sous Windows, renommer sur un nom qu'un autre export teste au même moment
+/// est refusé (accès refusé).
+Completer<void>? _naming;
+
 /// Copie [source] dans [folder] sous [name], sans jamais écraser un fichier :
 /// si le nom est pris, `Titre (2).mkv`, `Titre (3).mkv`… Rend le fichier
 /// créé. La copie se fait dans un fichier `.part`, renommé à la fin : en cas
@@ -73,23 +82,34 @@ Future<File> exportVideo(File source, Directory folder, String name) async {
   }
   File? part;
   File? reserved;
+  final export = ++_exports;
   try {
     // Créé ici, exclusivement : jamais le `.part` d'un autre (un
     // téléchargement du navigateur, un autre export du même titre).
     part = await _createNew(
-      (n) => '${folder.path}${Platform.pathSeparator}$name.$pid-$n.part',
+      (n) =>
+          '${folder.path}${Platform.pathSeparator}$name.$pid-$export-$n.part',
     );
     await source.copy(part.path);
     // Choisi à la fin : un fichier apparu pendant la copie n'est pas écrasé.
     final dot = name.lastIndexOf('.');
     final stem = name.substring(0, dot);
     final extension = name.substring(dot);
-    reserved = await _createNew(
-      (n) =>
-          '${folder.path}${Platform.pathSeparator}'
-          '$stem${n == 1 ? '' : ' ($n)'}$extension',
-    );
-    return await part.rename(reserved.path);
+    while (_naming != null) {
+      await _naming!.future;
+    }
+    final turn = _naming = Completer<void>();
+    try {
+      reserved = await _createNew(
+        (n) =>
+            '${folder.path}${Platform.pathSeparator}'
+            '$stem${n == 1 ? '' : ' ($n)'}$extension',
+      );
+      return await part.rename(reserved.path);
+    } finally {
+      _naming = null;
+      turn.complete();
+    }
   } on FileSystemException catch (e) {
     // Seulement les fichiers créés par cet export.
     for (final file in [?part, ?reserved]) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:couchplay/downloads/export.dart';
@@ -136,6 +137,63 @@ void main() {
       }
     });
 
+    // Sous Windows, un nom qu'un export teste pendant qu'un autre le renomme
+    // fait échouer l'un des deux : les deux cas sans course ci-dessous.
+    Future<File> spied(
+      List<String> asked, {
+      Future<void> Function()? beforeRename,
+      void Function()? copied,
+    }) {
+      File spy(File real) => _SpyFile(real, asked, beforeRename, copied);
+      return IOOverrides.runZoned(
+        () => exportVideo(spy(source), target, 'Mirage.mkv'),
+        createFile: (path) => spy(Zone.root.run(() => File(path))),
+      );
+    }
+
+    test('chaque export a son propre fichier .part', () async {
+      final first = <String>[];
+      final second = <String>[];
+      await Future.wait([spied(first), spied(second)]);
+      bool isPart(String path) => path.endsWith('.part');
+      expect(first.where(isPart), isNotEmpty);
+      expect(
+        first.where(isPart).toSet().intersection(second.where(isPart).toSet()),
+        isEmpty,
+      );
+    });
+
+    test('un export attend qu’un autre ait renommé avant de tester un nom '
+        'final', () async {
+      final renaming = Completer<void>();
+      final release = Completer<void>();
+      // Aussi en cas d'échec : un tour jamais rendu bloquerait la suite.
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
+      final first = spied(
+        [],
+        beforeRename: () {
+          renaming.complete();
+          return release.future;
+        },
+      );
+      await renaming.future;
+      final copied = Completer<void>();
+      final asked = <String>[];
+      final second = spied(asked, copied: copied.complete);
+      await copied.future;
+      await pumpEventQueue();
+      // La source est aussi un `.mkv` : seuls comptent les noms du dossier.
+      expect(
+        asked.where((p) => p.startsWith(target.path) && p.endsWith('.mkv')),
+        isEmpty,
+      );
+      release.complete();
+      await Future.wait([first, second]);
+      expect(names(), ['Mirage (2).mkv', 'Mirage.mkv']);
+    });
+
     test(
       'nom déjà pris : le premier est intact, le second a un suffixe',
       () async {
@@ -192,4 +250,51 @@ void main() {
       );
     });
   });
+}
+
+/// [real] qui note dans [asked] les chemins dont l'export demande s'ils
+/// existent : l'export appelle tous ses autres accès sur un nom après
+/// celui-là.
+final class _SpyFile implements File {
+  _SpyFile(this.real, this.asked, this.beforeRename, this.copied);
+
+  final File real;
+  final List<String> asked;
+  final Future<void> Function()? beforeRename;
+  final void Function()? copied;
+
+  @override
+  String get path => real.path;
+
+  @override
+  Future<bool> exists() {
+    asked.add(path);
+    return real.exists();
+  }
+
+  @override
+  Future<File> create({bool recursive = false, bool exclusive = false}) async {
+    await real.create(recursive: recursive, exclusive: exclusive);
+    return this;
+  }
+
+  @override
+  Future<File> copy(String newPath) async {
+    final result = await real.copy(newPath);
+    copied?.call();
+    return result;
+  }
+
+  @override
+  Future<File> rename(String newPath) async {
+    await beforeRename?.call();
+    return real.rename(newPath);
+  }
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) =>
+      real.delete(recursive: recursive);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
