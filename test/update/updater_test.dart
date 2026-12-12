@@ -830,6 +830,29 @@ void main() {
       expect(await start('0.1.1', '5'), isA<UpdateDone>());
     });
 
+    // Copie portable plus ancienne lancée à côté de l'app installée (D-124).
+    for (final (label, version, build) in [
+      ('version plus ancienne', '0.1.0', '4'),
+      ('build plus petit à version égale', '0.1.1', '4'),
+      ('build illisible', '0.1.1', ''),
+    ]) {
+      test('$label : rien, notée, mise à jour vérifiée', () async {
+        marker.writeAsStringSync('0.1.1+5');
+        final adapter = FakeAdapter.replying('{}');
+        expect(await start(version, build, adapter: adapter), isNull);
+        expect(marker.readAsStringSync(), '$version+$build');
+        expect(adapter.calls, 1);
+      });
+    }
+
+    for (final last in ['abc', '0.1.1+x']) {
+      test('marqueur illisible « $last » : rien, réécrit', () async {
+        marker.writeAsStringSync(last);
+        expect(await start('0.1.1', '5'), isNull);
+        expect(marker.readAsStringSync(), '0.1.1+5');
+      });
+    }
+
     test('marqueur vide (écriture coupée) : comme une 1re fois', () async {
       marker.writeAsStringSync('');
       expect(await start('0.1.1', '5'), isNull);

@@ -354,9 +354,10 @@ final class Updater {
     return held ?? done ?? await check();
   }
 
-  /// Note la version lancée dans [lastLaunch] ; [UpdateDone] si elle a
-  /// changé. Rien au 1er lancement (fichier absent ou vide) : une 1re
-  /// installation n'est pas une mise à jour.
+  /// Note la version lancée dans [lastLaunch] ; [UpdateDone] si la version,
+  /// ou le build à version égale, a augmenté : une copie plus ancienne n'est
+  /// pas « à jour » (D-124). Rien au 1er lancement (fichier absent ou vide) :
+  /// une 1re installation n'est pas une mise à jour.
   Future<UpdateDone?> _launched() async {
     final file = lastLaunch;
     if (file == null) return null;
@@ -375,7 +376,17 @@ final class Updater {
       log('Version lancée non notée', error: e.osError?.message ?? '');
       return null;
     }
-    return last.isEmpty ? null : UpdateDone(version);
+    return _increased(last) ? UpdateDone(version) : null;
+  }
+
+  /// La version ou le build en cours dépasse celui de [last]
+  /// (`version+build`). [last] vide ou illisible : non.
+  bool _increased(String last) {
+    if (isNewer(version, last)) return true;
+    if (!listEquals(parseVersion(version), parseVersion(last))) return false;
+    final before = int.tryParse(last.split('+').last);
+    final now = int.tryParse(build);
+    return before != null && now != null && now > before;
   }
 
   Future<void> _prepare(Update update) async {
