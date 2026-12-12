@@ -4,8 +4,12 @@ import 'dart:io';
 import 'package:couchplay/logging.dart';
 import 'package:couchplay/update/android_installer.dart';
 import 'package:couchplay/update/updater.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+/// Somme de l'APK simulé, gardée à côté de lui une fois vérifié.
+final _sum = sha256.convert('apk'.codeUnits).toString();
 
 void main() {
   group('androidAssetSuffixFor', () {
@@ -86,6 +90,7 @@ void main() {
       dir = Directory.systemTemp.createTempSync('couchplay_apk_');
       File('${dir.path}/version').writeAsStringSync('9.9.9');
       File('${dir.path}/couchplay.apk').writeAsStringSync('apk');
+      File('${dir.path}/sha256').writeAsStringSync(_sum);
     });
     tearDown(() {
       messenger.setMockMethodCallHandler(channel, null);
@@ -154,6 +159,7 @@ void main() {
     setUp(() {
       dir = Directory.systemTemp.createTempSync('couchplay_session_');
       File('${dir.path}/couchplay.apk').writeAsStringSync('apk');
+      File('${dir.path}/sha256').writeAsStringSync(_sum);
       logs = Directory.systemTemp.createTempSync('couchplay_journal_');
       journal = File('${logs.path}/couchplay.log');
       openJournal(journal);
@@ -183,7 +189,7 @@ void main() {
       await installer().prepared(
         Update(version: '9.9.9', notes: '', asset: Uri(), size: 3),
         File('${dir.path}/couchplay.apk'),
-        null,
+        _sum,
       );
       expect(calls, ['prepareSession(null)']);
       expect(session().readAsStringSync(), '7');
@@ -195,7 +201,7 @@ void main() {
       await installer().prepared(
         Update(version: '9.9.9', notes: '', asset: Uri(), size: 3),
         File('${dir.path}/couchplay.apk'),
-        null,
+        _sum,
       );
       expect(session().existsSync(), isFalse);
       expect(File('${dir.path}/version').readAsStringSync(), '9.9.9');
@@ -354,7 +360,7 @@ void main() {
       await installer().prepared(
         Update(version: '9.9.9', notes: '', asset: Uri(), size: 3),
         File('${dir.path}/couchplay.apk'),
-        null,
+        _sum,
       );
       expect(leave().existsSync(), isFalse);
     });

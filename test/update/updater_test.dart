@@ -103,6 +103,60 @@ final class _FakeInstaller implements Installer {
   Future<bool> ready(Update update) async => false;
 }
 
+/// Somme de [content], comme dans `SHA256SUMS`.
+String _sumOf(String content) =>
+    sha256.convert(utf8.encode(content)).toString();
+
+/// APK de la release 0.1.1 des tests Android, de 3 octets.
+const _apkName = 'couchplay-0.1.1-android-arm64.apk';
+
+Update _apkUpdate({String file = _apkName, int size = 3}) => Update(
+  version: '0.1.1',
+  notes: '',
+  asset: Uri.parse(
+    'https://github.com/R0baiyn/couchplay/releases/download/v0.1.1/$file',
+  ),
+  size: size,
+);
+
+/// Clé de test, sans rapport avec celle des releases.
+final _apkSeed = List.filled(keyLength, 7);
+
+/// Répond comme une release Android qui sert [served] et dont la liste
+/// signée donne à [listed] la somme de [signed] ; sans signature si
+/// [withSignature] est faux.
+Future<FakeAdapter> _apkRelease({
+  String served = 'new',
+  String signed = 'new',
+  String listed = _apkName,
+  bool withSignature = true,
+}) async {
+  final sums = formatSums({listed: _sumOf(signed)});
+  final signature = await signBytes(utf8.encode(sums), _apkSeed);
+  return FakeAdapter(
+    (options) async => switch (options.uri.pathSegments.last) {
+      sumsName => ResponseBody.fromString(sums, 200),
+      signatureName => ResponseBody.fromString(
+        withSignature ? signature : '',
+        withSignature ? 200 : 404,
+      ),
+      _ => ResponseBody.fromString(served, 200),
+    },
+  );
+}
+
+Future<Updater> _apkUpdater(Directory workDir, FakeAdapter adapter) async =>
+    Updater(
+      version: '0.1.0',
+      installer: AndroidInstaller(
+        assetSuffix: '-android-arm64.apk',
+        workDir: workDir,
+        sdk: 31,
+      ),
+      adapter: adapter,
+      publicKey: await publicKeyOf(_apkSeed),
+    );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -522,7 +576,8 @@ void main() {
   });
 
   // Démarrage sur Android 12+ avec une mise à jour en attente : le dialogue
-  // revient (D-111) ; son APK, déjà là, n'est pas retéléchargé.
+  // revient (D-111) ; son APK, déjà là et toujours conforme à la somme
+  // vérifiée au téléchargement, n'est pas retéléchargé.
   group('Android 12+ : déjà téléchargée', () {
     const channel = MethodChannel('couchplay/update');
     final messenger =
@@ -534,16 +589,20 @@ void main() {
     /// là, pas pour en télécharger un 2e.
     const free = 1048576000 + 4;
 
+    File file(String name) => File('${work.path}/$name');
+
     setUp(() {
       work = Directory.systemTemp.createTempSync('couchplay-apk');
-      File('${work.path}/version').writeAsStringSync('0.1.1');
-      File('${work.path}/couchplay.apk').writeAsStringSync('apk');
-      File('${work.path}/session').writeAsStringSync('7');
+      file('version').writeAsStringSync('0.1.1');
+      file('couchplay.apk').writeAsStringSync('apk');
+      file('sha256').writeAsStringSync(_sumOf('apk'));
+      file('session').writeAsStringSync('7');
       calls = [];
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add('${call.method}(${call.arguments})');
         return switch (call.method) {
-          'prepareSession' => 7,
+          // Comme Android : la session gardée, sinon une nouvelle.
+          'prepareSession' => call.arguments ?? 8,
           'freeSpace' => free,
           _ => null,
         };
@@ -555,66 +614,170 @@ void main() {
       if (work.existsSync()) work.deleteSync(recursive: true);
     });
 
-    Update update({int size = 3}) => Update(
-      version: '0.1.1',
-      notes: '',
-      asset: Uri.parse('https://github.com/R0baiyn/couchplay/x.apk'),
-      size: size,
-    );
-
-    (Updater, FakeAdapter) updater() {
-      final adapter = FakeAdapter.replying('new');
-      return (
-        Updater(
-          version: '0.1.0',
-          installer: AndroidInstaller(
-            assetSuffix: '-android-arm64.apk',
-            workDir: work,
-            sdk: 31,
-          ),
-          adapter: adapter,
-        ),
-        adapter,
-      );
+    Future<(Updater, FakeAdapter)> updater({String served = 'new'}) async {
+      final adapter = await _apkRelease(served: served);
+      return (await _apkUpdater(work, adapter), adapter);
     }
 
     test(
       '« Plus tard » : rien retéléchargé, session reprise et armée',
       () async {
-        final (subject, adapter) = updater();
-        await subject.later(update());
+        final (subject, adapter) = await updater();
+        await subject.later(_apkUpdate());
         expect(adapter.calls, 0);
-        expect(File('${work.path}/couchplay.apk').readAsStringSync(), 'apk');
+        expect(file('couchplay.apk').readAsStringSync(), 'apk');
         expect(calls, [
           'prepareSession(7)',
           'prepareSession(7)',
           'armSession(null)',
         ]);
-        expect(File('${work.path}/leave').readAsStringSync(), '7');
+        expect(file('leave').readAsStringSync(), '7');
+        expect(
+          file('sha256').readAsStringSync(),
+          _sumOf('apk'),
+          reason: 'gardée pour le démarrage suivant',
+        );
       },
     );
 
     test('« Mettre à jour » : rien retéléchargé, session validée', () async {
-      final (subject, adapter) = updater();
-      await subject.installNow(update());
+      final (subject, adapter) = await updater();
+      await subject.installNow(_apkUpdate());
       expect(adapter.calls, 0);
       expect(calls, contains('commitSession(7)'));
     });
 
     test("place : l'APK déjà là compte une fois", () async {
-      final (subject, _) = updater();
-      expect(await subject.shortfall(update()), isNull);
+      final (subject, _) = await updater();
+      expect(await subject.shortfall(_apkUpdate()), isNull);
       // 2 × APK si rien n'est là : trop peu de place.
-      File('${work.path}/couchplay.apk').deleteSync();
-      expect(await subject.shortfall(update()), isA<ShortOfSpace>());
+      file('couchplay.apk').deleteSync();
+      expect(await subject.shortfall(_apkUpdate()), isA<ShortOfSpace>());
     });
 
-    test('APK incomplet : retéléchargé', () async {
-      File('${work.path}/couchplay.apk').writeAsStringSync('ap');
-      final (subject, adapter) = updater();
-      await subject.later(update());
-      expect(adapter.calls, 1);
-      expect(File('${work.path}/couchplay.apk').readAsStringSync(), 'new');
+    // Tout ce qui ne vaut plus la somme vérifiée : l'APK et sa session sont
+    // oubliés, la release est retéléchargée et revérifiée.
+    final broken = <String, void Function()>{
+      'APK incomplet': () => file('couchplay.apk').writeAsStringSync('ap'),
+      'APK modifié, même taille': () =>
+          file('couchplay.apk').writeAsStringSync('apq'),
+      "sans somme (préparé par une version d'avant)": () =>
+          file('sha256').deleteSync(),
+      'somme vide (écriture coupée)': () =>
+          file('sha256').writeAsStringSync(''),
+      'somme illisible': () => file('sha256').writeAsBytesSync([0xff, 0xfe]),
+    };
+    for (final MapEntry(key: name, value: damage) in broken.entries) {
+      test('$name : retéléchargé et revérifié, nouvelle session', () async {
+        damage();
+        final (subject, adapter) = await updater();
+        expect(await subject.installer.ready(_apkUpdate()), isFalse);
+        await subject.later(_apkUpdate());
+        expect(adapter.calls, 3, reason: 'liste, signature, APK');
+        expect(file('couchplay.apk').readAsStringSync(), 'new');
+        expect(file('sha256').readAsStringSync(), _sumOf('new'));
+        expect(calls, [
+          'prepareSession(null)',
+          'prepareSession(8)',
+          'armSession(null)',
+        ]);
+        expect(
+          await subject.installer.ready(_apkUpdate()),
+          isTrue,
+          reason: 'pas de 2e téléchargement au démarrage suivant',
+        );
+      });
+    }
+
+    test(
+      'sans somme, puis release refusée : ancienne session oubliée',
+      () async {
+        file('sha256').deleteSync();
+        final (subject, _) = await updater(served: 'neq');
+        await expectLater(
+          subject.installNow(_apkUpdate()),
+          throwsA(isA<UnsignedUpdate>()),
+        );
+        expect(calls, isEmpty);
+        expect(work.existsSync(), isFalse);
+      },
+    );
+  });
+
+  // Même règle que sous Windows : la signature de l'APK ne suffit pas, un
+  // vieil APK de l'app la porte aussi.
+  group('prepare signé (Android)', () {
+    const channel = MethodChannel('couchplay/update');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late Directory work;
+    late Directory updateDir;
+    late List<String> calls;
+
+    setUp(() {
+      work = Directory.systemTemp.createTempSync('couchplay-apk');
+      updateDir = Directory('${work.path}/update');
+      calls = [];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return call.method == 'prepareSession' ? 7 : null;
+      });
+    });
+    tearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      channel.setMethodCallHandler(null);
+      work.deleteSync(recursive: true);
+    });
+
+    /// « Mettre à jour » puis « Plus tard » : [error], rien confié à Android.
+    Future<void> expectRefused(
+      FakeAdapter adapter, {
+      Update? of,
+      Matcher error = const TypeMatcher<UnsignedUpdate>(),
+    }) async {
+      final subject = await _apkUpdater(updateDir, adapter);
+      final update = of ?? _apkUpdate();
+      await expectLater(subject.installNow(update), throwsA(error));
+      await expectLater(subject.later(update), throwsA(error));
+      expect(calls, isEmpty, reason: 'ni session ni installateur');
+      expect(updateDir.existsSync(), isFalse, reason: 'fichier effacé');
+    }
+
+    test('APK dans la liste signée : préparé, somme gardée', () async {
+      final subject = await _apkUpdater(updateDir, await _apkRelease());
+      await subject.prepare(_apkUpdate());
+      expect(calls, ['prepareSession']);
+      String read(String name) =>
+          File('${updateDir.path}/$name').readAsStringSync();
+      expect(read('couchplay.apk'), 'new');
+      expect(read('version'), '0.1.1');
+      expect(read('sha256'), _sumOf('new'));
+    });
+
+    test('APK remplacé (même taille) : refusé et effacé', () async {
+      await expectRefused(await _apkRelease(served: 'old'));
+    });
+
+    test('APK absent de la liste : refusé', () async {
+      await expectRefused(
+        await _apkRelease(listed: 'couchplay-0.1.1-android-armv7.apk'),
+      );
+    });
+
+    test("APK signé d'une autre version : refusé", () async {
+      // Une release 0.1.1 qui ressert l'APK et la liste de la 0.1.0.
+      const old = 'couchplay-0.1.0-android-arm64.apk';
+      await expectRefused(
+        await _apkRelease(listed: old),
+        of: _apkUpdate(file: old),
+      );
+    });
+
+    test('signature absente : refusé', () async {
+      await expectRefused(
+        await _apkRelease(withSignature: false),
+        error: isA<DioException>(),
+      );
     });
   });
 
@@ -905,7 +1068,7 @@ void main() {
       await installer().prepared(
         Update(version: '0.2.1', notes: '', asset: Uri(), size: 3),
         apk,
-        null,
+        _sumOf('apk'),
       );
     }
 
@@ -934,6 +1097,36 @@ void main() {
       expect(File('${work.path}/couchplay.apk').existsSync(), isTrue);
       expect(File('${work.path}/version').existsSync(), isTrue);
     });
+
+    for (final (name, damage) in [
+      (
+        'APK modifié, même taille',
+        (Directory work) =>
+            File('${work.path}/couchplay.apk').writeAsStringSync('apq'),
+      ),
+      (
+        "sans somme (préparé par une version d'avant)",
+        (Directory work) => File('${work.path}/sha256').deleteSync(),
+      ),
+    ]) {
+      test('$name : rien ouvert, allow pas consulté, dossier vidé', () async {
+        await prepare();
+        damage(work);
+        var asked = false;
+        final started = await installer().installPending(
+          '0.2.0',
+          allow: (_) async => asked = true,
+        );
+        expect(started, isFalse);
+        expect(
+          asked,
+          isFalse,
+          reason: "« Continuer » ouvrirait l'installateur",
+        );
+        expect(calls, isEmpty);
+        expect(work.existsSync(), isFalse);
+      });
+    }
 
     test('acceptée par allow : l\'installateur s\'ouvre', () async {
       await prepare();

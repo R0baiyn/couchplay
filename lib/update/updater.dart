@@ -166,7 +166,8 @@ abstract interface class Installer {
 
   /// [package], le fichier de [update], est téléchargé et vérifié : le
   /// prépare pour qu'il s'installe plus tard. [sha256] : sa somme lue dans la
-  /// liste signée quand [signed], sinon `null`.
+  /// liste signée quand [signed] ; `null` sinon, ou s'il était déjà là,
+  /// revérifié par [ready].
   Future<void> prepared(Update update, File package, String? sha256);
 
   /// Installe tout de suite la mise à jour préparée.
@@ -191,8 +192,9 @@ abstract interface class Installer {
   /// quand la plateforme n'en dit rien.
   Future<int?> freeSpace();
 
-  /// Le fichier de [update] est déjà là, vérifié (une mise à jour en
-  /// attente) : [Updater.prepare] ne le retélécharge pas.
+  /// Le fichier de [update] est déjà là (une mise à jour en attente) et a
+  /// toujours la somme vérifiée à son téléchargement, recalculée ici :
+  /// [Updater.prepare] ne le retélécharge pas.
   Future<bool> ready(Update update);
 }
 
@@ -382,7 +384,8 @@ final class Updater {
         File('${workDir.path}${Platform.pathSeparator}$name');
     final package = file(installer.packageName);
     if (await installer.ready(update)) {
-      // En attente d'un démarrage précédent : seulement re-préparée.
+      // En attente d'un démarrage précédent, sa somme revérifiée par
+      // [Installer.ready] : seulement re-préparée.
       await installer.prepared(update, package, null);
       log('Mise à jour ${update.version} prête, déjà téléchargée');
       return;

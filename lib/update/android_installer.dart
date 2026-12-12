@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../logging.dart';
+import 'release_signature.dart';
 import 'updater.dart';
 
 /// Fin du nom de l'APK publié pour l'architecture [abi], `null` si aucun ne
@@ -35,13 +36,19 @@ String? androidAssetSuffixFor(List<String> supported64BitAbis, Abi current) =>
 /// la session échoue, l'installateur du système s'ouvre sur l'APK et
 /// demande une confirmation.
 ///
-/// Remise à plus tard, la mise à jour reste dans [workDir] avec sa version.
+/// Comme sous Windows, l'APK doit figurer, avec sa somme, dans la liste
+/// signée de sa release ([signed]) avant d'entrer dans une session ou
+/// d'arriver à l'installateur.
+///
+/// Remise à plus tard, la mise à jour reste dans [workDir] avec sa version et
+/// sa somme, recalculée avant que l'APK resserve ([ready], [installPending]).
 /// Dès Android 12, la session est armée ([installOnLeave]) et
-/// `MainActivity.kt` la valide quand l'app part (D-118) ; si elle attend encore au démarrage suivant, le
-/// dialogue la propose de nouveau (D-111). Sous Android 12, au démarrage
-/// suivant, l'installateur s'ouvre de lui-même, sauf si la place manque : il
-/// attend alors l'accord de l'utilisateur. Refusée, elle revient au
-/// démarrage d'après. Une fois installée, le dossier est vidé.
+/// `MainActivity.kt` la valide quand l'app part (D-118) ; si elle attend
+/// encore au démarrage suivant, le dialogue la propose de nouveau (D-111).
+/// Sous Android 12, au démarrage suivant, l'installateur s'ouvre de lui-même,
+/// sauf si la place manque : il attend alors l'accord de l'utilisateur.
+/// Refusée, elle revient au démarrage d'après. Une fois installée, le
+/// dossier est vidé.
 final class AndroidInstaller implements Installer {
   AndroidInstaller({
     required this.assetSuffix,
@@ -106,9 +113,11 @@ final class AndroidInstaller implements Installer {
   @override
   final String assetSuffix;
 
-  /// Android vérifie lui-même la signature de l'APK.
+  /// Android vérifie la signature de l'APK, mais un vieil APK de l'app la
+  /// porte aussi : joint à une release récente, un arm64 ancien passerait
+  /// sur un appareil armv7 (code de version plus grand).
   @override
-  bool get signed => false;
+  bool get signed => true;
 
   /// `<cache>/update` : le dossier que voit `MainActivity.kt`.
   @override
@@ -130,6 +139,9 @@ final class AndroidInstaller implements Installer {
 
   File get _apk => File('${workDir.path}/$packageName');
 
+  /// Somme de l'APK lue dans la liste signée, écrite avant [_version].
+  File get _sum => File('${workDir.path}/sha256');
+
   /// Écrite une fois l'APK vérifié : sans elle, le fichier est incomplet.
   File get _version => File('${workDir.path}/version');
 
@@ -142,9 +154,12 @@ final class AndroidInstaller implements Installer {
 
   /// L'APK vérifié prépare aussi la session : la validation restera rapide.
   /// Un échec n'empêche rien : [installNow] la retente, puis se replie.
+  /// [sha256] `null` : l'APK était déjà là, [ready] vient de le vérifier
+  /// contre la somme gardée, qui reste.
   @override
   Future<void> prepared(Update update, File package, String? sha256) async {
     await _delete(_leave);
+    if (sha256 != null) await _sum.writeAsString(sha256);
     await _version.writeAsString(update.version);
     if (!_selfUpdate) return;
     try {
@@ -306,12 +321,25 @@ final class AndroidInstaller implements Installer {
     }
   }
 
-  /// Même version, APK entier : la session sera reprise par [prepared].
+  /// L'APK a encore la somme lue dans la liste signée. `false` sans elle :
+  /// préparé par une version de l'app qui ne vérifiait pas la liste.
+  Future<bool> _verified() async {
+    try {
+      return await _sum.readAsString() == await sha256OfFile(_apk);
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Même version, APK entier et toujours conforme à sa somme : sa session
+  /// sera reprise par [prepared]. Sinon, [Updater.prepare] vide [workDir],
+  /// id de session compris : elle ne resservira pas.
   @override
   Future<bool> ready(Update update) async =>
       await _preparedVersion() == update.version &&
       await _apk.exists() &&
-      await _apk.length() == update.size;
+      await _apk.length() == update.size &&
+      await _verified();
 
   @override
   Future<bool> installPending(
@@ -329,8 +357,16 @@ final class AndroidInstaller implements Installer {
       return false;
     }
     // Dès Android 12, rien d'ici : la vérification qui suit propose de
-    // nouveau le dialogue (D-111), sa session gardée.
+    // nouveau le dialogue (D-111), sa session gardée ; [ready] vérifie l'APK.
     if (_selfUpdate) return false;
+    // Avant [allow] : retenue, l'accord de l'utilisateur ouvre l'installateur
+    // sans repasser par ici. Place nette : la vérification qui suit propose
+    // de la retélécharger.
+    if (!await _verified()) {
+      log('Mise à jour $version en attente écartée : somme');
+      await workDir.delete(recursive: true);
+      return false;
+    }
     // Retenue (place insuffisante) : elle reste là pour plus tard.
     if (allow != null && !await allow(await _apk.length())) return false;
     try {
