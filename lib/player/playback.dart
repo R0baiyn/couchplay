@@ -368,23 +368,6 @@ final class Playback {
         ),
       ) {
     final native = player.platform! as NativePlayer;
-    if (Platform.isLinux) {
-      // Sans interop de décodage matériel : libmpv chargerait VA-API en
-      // créant le rendu OpenGL, et `vaInitialize` plante sans pilote VA
-      // (WSL, compositeur sans périphérique DRM). La vidéo reste rendue en
-      // OpenGL. Posé avant le contrôleur, qui attend la même initialisation
-      // (`then` passe avant lui) ; `setProperty` attendrait sinon le
-      // contrôleur, déjà attaché.
-      unawaited(
-        native.waitForPlayerInitialization.then(
-          (_) => native.setProperty(
-            'gpu-hwdec-interop',
-            'no',
-            waitForInitialization: false,
-          ),
-        ),
-      );
-    }
     if (Platform.environment.containsKey('COUCHPLAY_TEST_HIDDEN')) {
       // Parcours de test (integration_test) seulement, comme la fenêtre hors
       // de l'écran (windows/runner/main.cpp) : aucun son.

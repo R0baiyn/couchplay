@@ -99,8 +99,8 @@ class _ReadyRowState extends ConsumerState<_ReadyRow> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
     final item = widget.download.item;
-    // Grisé dès le choix du dossier : sous Linux, il ne bloque pas la
-    // fenêtre, et un second appui lancerait un second export.
+    // Grisé dès le choix du dossier : un second appui pendant ce choix
+    // lancerait un second export.
     setState(() => _exporting = true);
     try {
       final String? path;

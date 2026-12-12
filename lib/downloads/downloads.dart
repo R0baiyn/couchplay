@@ -123,7 +123,7 @@ final class DownloadHoldsNotifier extends Notifier<DownloadHolds> {
 }
 
 /// Android seulement : l'app quittée met la file en pause (D-035). Sous
-/// Windows et Linux, une fenêtre réduite continue.
+/// Windows, une fenêtre réduite continue.
 final pauseInBackgroundProvider = Provider<bool>((ref) => Platform.isAndroid);
 
 /// `true` sur un réseau mobile sans Wi-Fi ni Ethernet. Toujours `false`

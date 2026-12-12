@@ -469,22 +469,6 @@ void main() {
       expect(file.readAsStringSync(), isNot(contains('jamais')));
     });
 
-    test(
-      'Linux : fichier et copie lisibles par le seul propriétaire',
-      () async {
-        openJournal(file, maxBytes: 200);
-        for (var i = 0; i < 6; i++) {
-          log('ligne $i ${'-' * 40}');
-          await flushJournal();
-        }
-        for (final f in [file, File('${file.path}.1')]) {
-          final mode = (await f.stat()).mode & 0x1FF;
-          expect(mode.toRadixString(8), '600', reason: f.path);
-        }
-      },
-      skip: !Platform.isLinux,
-    );
-
     test('3 échecs de suite coupent le journal, sans lever', () async {
       final later = Directory('${dir.path}${Platform.pathSeparator}absent');
       final journal = File('${later.path}${Platform.pathSeparator}x.log');

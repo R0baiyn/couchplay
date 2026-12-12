@@ -86,7 +86,7 @@ void main() {
 
   test('fichier ajouté ou retiré après la signature : refusé', () async {
     await sign();
-    final extra = File('${dist.path}/app-1.0.0-linux-x64.tar.gz');
+    final extra = File('${dist.path}/app-1.0.0-en-trop.tar.gz');
     await extra.writeAsString('tar');
     expect(await verify(), 1);
     await extra.delete();

@@ -62,7 +62,7 @@ final class WriteFailed extends TransferException {
   String get message => "Écriture du fichier impossible";
 }
 
-/// Erreurs « disque plein » : ENOSPC (Linux, Android), ERROR_DISK_FULL et
+/// Erreurs « disque plein » : ENOSPC (Android), ERROR_DISK_FULL et
 /// ERROR_HANDLE_DISK_FULL (Windows).
 const _diskFull = {28, 112, 39};
 

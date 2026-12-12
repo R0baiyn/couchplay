@@ -303,7 +303,7 @@ final class _Journal {
 
   Future<void> _write() async {
     _queued = false;
-    List<int> bytes = utf8.encode(_batch.take());
+    final bytes = utf8.encode(_batch.take());
     if (_broken || bytes.isEmpty) return;
     try {
       var size = _size ??= await file.exists() ? await file.length() : 0;
@@ -312,10 +312,6 @@ final class _Journal {
         if (await old.exists()) await old.delete();
         await file.rename(old.path);
         size = 0;
-      }
-      if (size == 0 && Platform.isLinux) {
-        final failure = await _restrict();
-        if (failure != null) bytes = utf8.encode('$failure\n') + bytes;
       }
       await file.writeAsBytes(bytes, mode: FileMode.append);
       _size = size + bytes.length;
@@ -327,21 +323,6 @@ final class _Journal {
       // partie.
       _size = null;
       _broken = ++_failures >= 3;
-    }
-  }
-
-  /// Linux : le fichier, créé vide s'il manque, devient lisible par son seul
-  /// propriétaire (`chmod 600`), à chaque création, rotation comprise. Rend
-  /// la ligne qui dit l'échec, `null` si c'est fait.
-  Future<String?> _restrict() async {
-    try {
-      await file.create();
-      final result = await Process.run('chmod', ['600', file.path]);
-      if (result.exitCode == 0) return null;
-      return '${_now()} Journal : droits non restreints '
-          '(chmod ${result.exitCode})';
-    } on Exception catch (e) {
-      return '${_now()} Journal : droits non restreints (${e.runtimeType})';
     }
   }
 }

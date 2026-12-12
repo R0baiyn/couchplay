@@ -390,8 +390,8 @@ void main() {
     testWidgets('pendant le choix du dossier : l\'action est grisée', (
       tester,
     ) async {
-      // Sous Linux, le choix du dossier ne bloque pas la fenêtre : un
-      // second appui ouvrirait un second export.
+      // Si le choix du dossier ne bloque pas la fenêtre, un second appui
+      // ouvrirait un second export.
       final choice = Completer<String?>();
       await pumpScreen(
         tester,

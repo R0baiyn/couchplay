@@ -5,9 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// Ouvrir un dossier (vidéos, journal) et exporter une vidéo : sur
 /// ordinateur seulement (D-043). Android et Android TV n'ont ni l'un ni
 /// l'autre.
-final desktopFilesProvider = Provider<bool>(
-  (ref) => Platform.isWindows || Platform.isLinux,
-);
+final desktopFilesProvider = Provider<bool>((ref) => Platform.isWindows);
 
 /// Ouvre [folder] dans l'explorateur de fichiers, en le créant s'il manque.
 /// Surchargé dans les tests.
@@ -20,7 +18,7 @@ final openFolderProvider = Provider<Future<void> Function(Directory)>(
 /// (le code n'est jamais lu).
 Future<void> openFolder(Directory folder) async {
   await folder.create(recursive: true);
-  await Process.start(Platform.isWindows ? 'explorer.exe' : 'xdg-open', [
+  await Process.start('explorer.exe', [
     folder.path,
   ], mode: ProcessStartMode.detached);
 }
