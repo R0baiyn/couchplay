@@ -302,7 +302,7 @@ void main() {
         downloadsFake: fake,
         overrides: [
           openFolderProvider.overrideWithValue(
-            (_) async => throw const ProcessException('xdg-open', []),
+            (_) async => throw const ProcessException('explorer.exe', []),
           ),
         ],
       );
