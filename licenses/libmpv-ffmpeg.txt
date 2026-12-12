@@ -2,9 +2,10 @@ libmpv
 FFmpeg
 
 CouchPlay embarque libmpv, le moteur de lecture, sous Windows et Android.
-FFmpeg et les autres bibliothèques listées sur cette page sont liés dans le
-même fichier : libmpv-2.dll (Windows) et libmpv.so (Android). Ce fichier est
-séparé du reste de l'app et remplaçable par une version modifiée.
+FFmpeg et les bibliothèques qu'ils utilisent (libass, FreeType, HarfBuzz,
+dav1d, Mbed TLS, libxml2, zlib et d'autres) sont liés dans le même fichier :
+libmpv-2.dll (Windows) et libmpv.so (Android). Ce fichier est séparé du reste
+de l'app et remplaçable par une version modifiée.
 
 Licence de l'ensemble : LGPL, version 3 ou ultérieure (FFmpeg est construit
 avec --disable-gpl --enable-version3, mpv avec -Dgpl=false). Les textes de la
