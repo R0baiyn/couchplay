@@ -8,6 +8,7 @@ import 'package:couchplay/live/replay_providers.dart';
 import 'package:couchplay/live/replay_repository.dart';
 import 'package:couchplay/server/server_client.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -150,10 +151,41 @@ void main() {
   });
 
   group('passé demandé par la grille (S090)', () {
-    /// Laisse la vue « se poser » : le délai de [GuidePast.settle] passé.
-    Future<void> rest() => Future<void>.delayed(
-      GuidePast.settle + const Duration(milliseconds: 50),
+    // Aucune attente réelle : le délai [GuidePast.settle] est simulé et avancé
+    // à la main, l'écart entre deux requêtes ([ServerClient.minInterval]) est
+    // ramené à zéro pour qu'une demande, voulue ou non, parte dans le
+    // [pumpEventQueue] qui suit. Seul l'isolate de lecture reste à attendre.
+    late FakeAsync time;
+    setUp(() => time = FakeAsync());
+
+    void show(ProviderContainer c, List<Channel> channels) => runZoned(
+      () => c.read(guidePastProvider.notifier).show(channels),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (_, parent, zone, duration, f) =>
+            duration == GuidePast.settle
+            ? time.run((_) => Timer(duration, f))
+            : parent.createTimer(
+                zone,
+                duration <= ServerClient.minInterval ? Duration.zero : duration,
+                f,
+              ),
+      ),
     );
+
+    /// Laisse la vue « se poser » : le délai passé, puis les demandes parties.
+    Future<void> rest() async {
+      time.elapse(GuidePast.settle);
+      await pumpEventQueue();
+    }
+
+    /// Attend que la réponse de la chaîne [id] soit lue.
+    Future<void> answered(ProviderContainer c, String id) {
+      final done = Completer<void>();
+      c.listen(guidePastProvider, (_, loading) {
+        if (!loading.contains(id) && !done.isCompleted) done.complete();
+      }, fireImmediately: true);
+      return done.future;
+    }
 
     ProviderContainer grid() {
       final c = container();
@@ -167,8 +199,8 @@ void main() {
       gate = Completer<void>();
       const plain = Channel(id: '9003', name: 'Sans', epgChannelId: 'x');
       const noGuide = Channel(id: '9004', name: 'Sans guide', archiveDays: 3);
-      c.read(guidePastProvider.notifier).show([_one, plain, noGuide]);
-      await Future<void>.delayed(Duration.zero);
+      show(c, [_one, plain, noGuide]);
+      await pumpEventQueue();
       expect(asked, isEmpty);
       expect(c.read(guidePastProvider), isEmpty);
       await rest();
@@ -176,13 +208,13 @@ void main() {
       // « Chargement… » pendant la demande.
       expect(c.read(guidePastProvider), {'9001'});
       gate!.complete();
-      await rest();
+      await answered(c, '9001');
       expect(c.read(guidePastProvider), isEmpty);
       expect(
         c.read(replayGuideProvider).programmes['chaine1.test'],
         hasLength(16),
       );
-      c.read(guidePastProvider.notifier).show([_one]);
+      show(c, [_one]);
       await rest();
       expect(asked, ['9001']);
     });
@@ -192,15 +224,16 @@ void main() {
       () async {
         final c = grid();
         gate = Completer<void>();
-        c.read(guidePastProvider.notifier).show([_one, _two]);
+        show(c, [_one, _two]);
         await rest();
         expect(asked, ['9001']);
         expect(c.read(guidePastProvider), {'9001', '9002'});
-        c.read(guidePastProvider.notifier).show([_one]);
+        show(c, [_one]);
         await rest();
         expect(c.read(guidePastProvider), {'9001'});
         gate!.complete();
-        await rest();
+        await answered(c, '9001');
+        await pumpEventQueue();
         expect(asked, ['9001']);
       },
     );
@@ -209,17 +242,16 @@ void main() {
         'programmes, pas « Pas de programme »', () async {
       final c = grid();
       gate = Completer<void>();
-      c.read(guidePastProvider.notifier).show([_two, _one]);
+      show(c, [_two, _one]);
       await rest();
       expect(asked, ['9002']);
-      c.read(guidePastProvider.notifier).show([_two]);
+      show(c, [_two]);
       await rest();
-      c.read(guidePastProvider.notifier).show([_two, _one]);
+      show(c, [_two, _one]);
       await rest();
       expect(c.read(guidePastProvider), contains('9001'));
       gate!.complete();
-      await rest();
-      await rest();
+      await answered(c, '9001');
       expect(asked, ['9002', '9001']);
       expect(
         c.read(replayGuideProvider).programmes['chaine1.test'],
@@ -229,10 +261,9 @@ void main() {
 
     test('défilement rapide : seule la dernière vue compte', () async {
       final c = grid();
-      c.read(guidePastProvider.notifier).show([_two]);
-      await Future<void>.delayed(GuidePast.settle ~/ 2);
-      c.read(guidePastProvider.notifier).show([_one]);
-      await rest();
+      show(c, [_two]);
+      time.elapse(GuidePast.settle ~/ 2);
+      show(c, [_one]);
       await rest();
       expect(asked, ['9001']);
     });
@@ -241,16 +272,15 @@ void main() {
       'échec : rien de bloquant, nouvel essai seulement après 1 h',
       () async {
         final c = grid();
-        c.read(guidePastProvider.notifier).show([_two]);
-        await rest();
+        show(c, [_two]);
         await rest();
         expect(asked, ['9002']);
         expect(c.read(guidePastProvider), isEmpty);
-        c.read(guidePastProvider.notifier).show([_two]);
+        show(c, [_two]);
         await rest();
         expect(asked, ['9002']);
         clock = _now.add(const Duration(minutes: 61));
-        c.read(guidePastProvider.notifier).show([_two]);
+        show(c, [_two]);
         await rest();
         await rest();
         expect(asked, ['9002', '9002']);
