@@ -21,6 +21,10 @@ flutter build windows
 flutter build apk
 ```
 
+## Licence
+
+Tous droits réservés : voir [`LICENSE`](LICENSE). Les composants tiers gardent leurs propres licences, affichées dans l'app (Réglages, « Licences »).
+
 ## Essayer sans le vrai serveur
 
 `tools/faux-serveur.py` imite le serveur du fournisseur (Python 3.10+, sans dépendance) :
