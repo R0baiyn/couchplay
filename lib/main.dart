@@ -25,6 +25,7 @@ import 'player/playback.dart';
 import 'player/player_next_up.dart';
 import 'server/cloudflare_dns.dart';
 import 'television.dart';
+import 'test_isolation.dart';
 import 'update/android_installer.dart';
 import 'update/updater.dart';
 import 'update/windows_installer.dart';
@@ -53,11 +54,18 @@ Future<void> main() async {
   // Toutes les connexions HTTP de l'app résolvent les noms par Cloudflare.
   HttpOverrides.global = CloudflareHttpOverrides();
   MediaKit.ensureInitialized();
+  // Avant tout dossier lu : une app d'essai ne touche pas au vrai compte.
+  final testRoot = Platform.isWindows
+      ? testDataRoot(Platform.environment, temp: Directory.systemTemp, pid: pid)
+      : null;
+  if (testRoot != null) isolateAppFolders(testRoot);
   final (accounts, support, package, installer, television) = await (
     AccountStore.open(),
     getApplicationSupportDirectory(),
     PackageInfo.fromPlatform(),
-    _installer(),
+    // Pas de mise à jour à l'essai : `%TEMP%\couchplay-update` est partagé
+    // avec la vraie app.
+    testRoot == null ? _installer() : Future<Installer?>.value(),
     isTelevision(),
   ).wait;
   final display =
