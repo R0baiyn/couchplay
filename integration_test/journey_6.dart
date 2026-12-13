@@ -172,6 +172,8 @@ Future<Finder> _findProgramme(
   final tiles = byKeyPrefix('live.replay.programme.');
   for (final day in [0, 1]) {
     await tester.tap(byKey('live.replay.day.$day'));
+    // La liste du jour touché : sans ce rendu, celle d'avant répond encore.
+    await tester.pump();
     await waitUntil(
       tester,
       () =>
