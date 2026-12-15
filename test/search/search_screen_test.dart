@@ -250,6 +250,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await settle(tester);
 
+    // Deux versions, aucun choix gardé : la fenêtre, comme depuis la liste.
+    await tester.tap(find.byKey(const ValueKey('live.channel.9001')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('live.version.9006')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byType(LivePlayerScreen), findsNothing);
+
     await tester.tap(find.byKey(const ValueKey('live.channel.9008')));
     await tester.pump();
     await tester.pump();
