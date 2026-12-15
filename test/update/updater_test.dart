@@ -640,6 +640,26 @@ void main() {
       },
     );
 
+    test('« Plus tard » puis « Mettre à jour » pendant la préparation : '
+        "l'échec est dit, rien n'est armé", () async {
+      final (subject, _) = await updater();
+      var failed = 0;
+      await Future.wait([
+        subject.later(_apkUpdate()),
+        subject.installNow(_apkUpdate(), onFailed: () => failed++),
+      ]);
+      expect(calls, isNot(contains('armSession(null)')));
+      expect(file('leave').existsSync(), isFalse);
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+          const MethodCall('sessionStatus', {'id': 7, 'status': 3}),
+        ),
+        (_) {},
+      );
+      expect(failed, 1);
+    });
+
     test('« Mettre à jour » : rien retéléchargé, session validée', () async {
       final (subject, adapter) = await updater();
       await subject.installNow(_apkUpdate());

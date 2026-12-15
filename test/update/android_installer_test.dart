@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -138,6 +139,10 @@ void main() {
     /// Méthodes du canal qui lèvent l'erreur d'Android.
     late Set<String> failing;
 
+    /// Retient la première préparation d'une session, à partir de [asked].
+    Completer<void>? held;
+    late Completer<void> asked;
+
     File session() => File('${dir.path}/session');
 
     AndroidInstaller installer({int sdk = 31}) =>
@@ -165,8 +170,14 @@ void main() {
       openJournal(journal);
       calls = [];
       failing = {};
+      held = null;
+      asked = Completer();
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add('${call.method}(${call.arguments})');
+        if (call.method == 'prepareSession' && !asked.isCompleted) {
+          asked.complete();
+          await held?.future;
+        }
         if (failing.contains(call.method)) {
           throw PlatformException(code: 'session', message: 'refusée');
         }
@@ -313,6 +324,25 @@ void main() {
       await subject.installOnLeave();
       await status(7, 3);
       expect(failed, 0);
+    });
+
+    // « Plus tard », puis « Mettre à jour » avant la fin du téléchargement :
+    // la même préparation libère les deux, et « Plus tard » finit après.
+    test('« Plus tard » dépassé par « Mettre à jour » : sans effet', () async {
+      held = Completer();
+      var failed = 0;
+      final subject = installer();
+      final later = subject.installOnLeave();
+      await asked.future;
+      await subject.installNow(onFailed: () => failed++);
+      held!.complete();
+      await later;
+      expect(calls, isNot(contains('armSession(null)')));
+      expect(File('${dir.path}/leave').existsSync(), isFalse);
+
+      await status(7, 1); // STATUS_FAILURE
+      expect(failed, 1);
+      expect(calls.last, 'install(null)', reason: 'pas silencieuse');
     });
 
     // D-111 remplace D-109 : au démarrage, plus d'installateur ouvert de

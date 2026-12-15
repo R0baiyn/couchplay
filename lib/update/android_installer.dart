@@ -230,6 +230,11 @@ final class AndroidInstaller implements Installer {
   /// `onFailed` du dernier [installNow], pas encore appelé.
   void Function()? _onFailed;
 
+  /// Numéro du dernier choix ([installNow] ou [installOnLeave]) : un « Plus
+  /// tard » dont la session finit de se préparer après un choix plus récent
+  /// ne change plus rien.
+  var _choice = 0;
+
   /// L'app ne se fermera pas : dit une fois.
   void _failed() {
     final onFailed = _onFailed;
@@ -239,6 +244,7 @@ final class AndroidInstaller implements Installer {
 
   @override
   Future<void> installNow({void Function()? onFailed}) async {
+    _choice++;
     _onFailed = onFailed;
     await _delete(_leave);
     if (_selfUpdate) {
@@ -271,12 +277,16 @@ final class AndroidInstaller implements Installer {
   @override
   Future<void> installOnLeave() async {
     if (!_selfUpdate) return;
+    final choice = ++_choice;
     try {
       final id = await _prepareSession();
+      if (choice != _choice) return;
       _quiet = true;
       _onFailed = null;
       _channel.setMethodCallHandler(_onStatus);
-      await _leave.writeAsString('$id');
+      // Synchrone : un « Mettre à jour » choisi ensuite efface toujours ce
+      // marqueur, jamais l'inverse.
+      _leave.writeAsStringSync('$id');
       await _channel.invokeMethod<void>('armSession');
       log('Mise à jour : session $id armée pour le départ');
     } on PlatformException catch (e) {
