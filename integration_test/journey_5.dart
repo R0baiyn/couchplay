@@ -146,6 +146,23 @@ void main() {
     expect(byKey('live.guide.detail'), findsNothing);
     await _waitLive(tester, player, 9001);
     await _closePlayer(tester);
+
+    // L'autre présentation : en colonnes, l'en-tête d'une chaîne ouvre le
+    // lecteur et garde le focus au retour. Puis la grille de nouveau.
+    await tester.tap(byKey('live.guide.layout'));
+    await waitFor(tester, byKey('live.columns.channel.9001'));
+    expect(byKey('live.guide.grid'), findsNothing);
+    await tester.tap(byKey('live.columns.channel.9001'));
+    await waitSettled(tester, byKey('live.player'));
+    await _waitLive(tester, player, 9001);
+    await _closePlayer(tester);
+    await waitUntil(
+      tester,
+      () => focused(byKey('live.columns.channel.9001')),
+      what: 'le focus sur l\'en-tête de la chaîne regardée',
+    );
+    await tester.tap(byKey('live.guide.layout'));
+    await waitFor(tester, byKey('live.guide.grid'));
     await settledPageBack(tester);
 
     // 7. Recherche : la section « Chaînes », la puce « TV », puis le lecteur.
