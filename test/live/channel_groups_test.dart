@@ -1,3 +1,4 @@
+import 'package:couchplay/library/library.dart';
 import 'package:couchplay/live/channel.dart';
 import 'package:couchplay/live/channel_groups.dart';
 import 'package:couchplay/live/live_providers.dart';
@@ -193,5 +194,85 @@ void main() {
         hasLength(2),
       );
     });
+  });
+
+  /// Une chaîne groupée : qualité de chaque version, dont les ids sont
+  /// [prefix]1, [prefix]2… ; la principale est la version [main].
+  Channel grouped(List<String> qualities, {String prefix = 'a', int main = 1}) {
+    final versions = [
+      for (final (i, quality) in qualities.indexed)
+        Channel(id: '$prefix${i + 1}', name: 'Une $quality', number: i + 1),
+    ];
+    return Channel.grouped(versions[main - 1], versions);
+  }
+
+  group('version à jouer', () {
+    const none = Library();
+    final watched = grouped(['SD', 'FHD'], prefix: 'b').versions.last;
+
+    test('celle choisie, même contre la qualité d\'avant ; un choix qui '
+        'n\'existe plus ne compte pas', () {
+      final channel = grouped(['HD', 'FHD', 'SD']);
+      final chosen = none.withChannelVersion('a3', channel.versionIds);
+      expect(versionToPlay(channel, chosen, previous: watched).id, 'a3');
+      final gone = none.withChannelVersion('a9', {'a9'});
+      expect(versionToPlay(channel, gone).id, 'a1');
+    });
+
+    test('celle choisie survit au masquage d\'une autre catégorie '
+        'réunie', () {
+      const names = ['Une', 'Deux'];
+      final all = groups({
+        for (final q in ['HD', 'FHD', 'SD'])
+          'NORD $q': [for (final name in names) '$name $q'],
+      });
+      final channel = all.channelsOf('NORD HD')!.first;
+      expect(channel.versionIds, {'1', '3', '5'});
+      final chosen = none.withChannelVersion('3', channel.versionIds);
+      final fewer = LiveGroups(all.catalog, [
+        for (final c in all.catalog.categories)
+          if (c.id != 'NORD SD') c,
+      ]).channelsOf('NORD HD')!.first;
+      expect(fewer.versionIds, {'1', '3'});
+      expect(versionToPlay(fewer, chosen).id, '3');
+    });
+
+    test('sans choix : la qualité d\'avant, sinon HD, sinon la '
+        'principale', () {
+      String play(List<String> qualities, {int main = 1, Channel? previous}) =>
+          versionToPlay(
+            grouped(qualities, main: main),
+            none,
+            previous: previous,
+          ).id;
+      expect(play(['HD', 'FHD'], previous: watched), 'a2');
+      expect(play(['SD', 'FHD H265', 'HD'], previous: watched), 'a3');
+      expect(play(['SD', 'HD']), 'a2');
+      expect(play(['SD', 'FHD'], main: 2), 'a2');
+      // Une qualité d'avant inconnue n'est pas une qualité.
+      const plain = Channel(id: 'b', name: 'Deux');
+      expect(play(['', 'HD'], previous: plain), 'a2');
+      // À égalité, la principale.
+      expect(play(['HD', 'HD'], main: 2), 'a2');
+    });
+
+    test('chaîne rouverte (coupure, « Réessayer ») : la même version', () {
+      final channel = grouped(['HD', 'FHD', 'FHD']);
+      final last = channel.versions.last;
+      expect(versionToPlay(channel, none, previous: last).id, 'a3');
+    });
+
+    test('une seule version : la chaîne', () {
+      const channel = Channel(id: '1', name: 'Seule');
+      expect(versionToPlay(channel, none, previous: watched), same(channel));
+    });
+  });
+
+  test('noms des versions : la qualité, numérotée si elle se répète, sinon '
+      'la place', () {
+    expect(
+      versionLabels(grouped(['FHD', '', 'HD', 'FHD', 'FHD [H265]', ''])).values,
+      ['FHD 1', 'Version 2', 'HD', 'FHD 2', 'FHD H265', 'Version 6'],
+    );
   });
 }

@@ -190,6 +190,10 @@ final class Gen {
     for (var i = 0; i < between(0, 12); i++) {
       library = library.withRecentChannel(savedChannel());
     }
+    for (var i = 0; i < between(0, 4); i++) {
+      final id = safeId();
+      library = library.withChannelVersion(id, {id});
+    }
     return library;
   }
 

@@ -33,6 +33,7 @@ void main() {
           expect(back.progress.length, library.progress.length);
           expect(back.channelFavorites.length, library.channelFavorites.length);
           expect(back.recentChannels.length, library.recentChannels.length);
+          expect(back.channelVersions, library.channelVersions);
         }
       },
     );

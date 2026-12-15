@@ -595,6 +595,50 @@ void main() {
       expect(library.toJson(), json);
     });
 
+    test('version choisie : remplace celle de la même chaîne, gardée par '
+        '« Effacer l\'historique », relue telle quelle', () {
+      final library = const Library()
+          .withChannelVersion('1', {'1', '2', '3'})
+          .withChannelVersion('8', {'7', '8'})
+          .withChannelVersion('2', {'1', '2', '3'})
+          .withoutHistory();
+      expect(library.channelVersions, ['8', '2']);
+      final json = jsonDecode(jsonEncode(library.toJson())) as Map;
+      expect(json['version'], 1);
+      final back = Library.fromJson(json);
+      expect(back.chosenVersion({'1', '2', '3'}), '2');
+      expect(back.chosenVersion({'7', '8'}), '8');
+      expect(back.chosenVersion({'9'}), isNull);
+    });
+
+    test('version choisie dans une catégorie masquée ensuite : gardée ; un '
+        'nouveau choix entre-temps l\'emporte', () {
+      final library = const Library().withChannelVersion('2', {'1', '2', '3'});
+      // La catégorie de la version 2 est masquée : plus de choix valable.
+      expect(library.chosenVersion({'1', '3'}), isNull);
+      expect(library.chosenVersion({'1', '2', '3'}), '2');
+      final again = library.withChannelVersion('3', {'1', '3'});
+      expect(again.chosenVersion({'1', '2', '3'}), '3');
+    });
+
+    test('library.json d\'avant les versions : relu et réécrit sans perte ; '
+        'ids illisibles ignorés un à un', () {
+      final before = const Library()
+          .withChannelFavorite(channel('7'))
+          .withRecentChannel(channel('8'))
+          .toJson();
+      expect((before['channels']! as Map).keys, ['favorites', 'recent']);
+      final library = Library.fromJson(jsonDecode(jsonEncode(before)));
+      expect(library.channelVersions, isEmpty);
+      expect(library.toJson(), before);
+
+      List<String> read(Object? versions) => Library.fromJson({
+        'channels': {'versions': versions},
+      }).channelVersions;
+      expect(read(['1', null, {}, '', 2, '1', true]), ['1', '2']);
+      expect(read('1'), isEmpty);
+    });
+
     test('section « channels » abîmée : entrées illisibles ignorées', () {
       final library = Library.fromJson({
         'channels': {

@@ -255,6 +255,10 @@ final class LibraryNotifier extends Notifier<Library> {
   Future<void> removeRecentChannels(Iterable<String> ids) =>
       _set(state.withoutRecentChannels(ids.toSet()));
 
+  /// Version [id] d'une chaîne choisie, parmi [versionIds].
+  Future<void> chooseChannelVersion(String id, Set<String> versionIds) =>
+      _set(state.withChannelVersion(id, versionIds));
+
   static SavedChannel _saved(
     String id,
     String name,
@@ -269,7 +273,8 @@ final class LibraryNotifier extends Notifier<Library> {
   );
 
   /// « Effacer l'historique » : la progression entière et les chaînes
-  /// récentes ; les favoris et les chaînes favorites restent.
+  /// récentes ; les favoris, les chaînes favorites et les versions choisies
+  /// restent.
   Future<void> clearHistory() => _set(state.withoutHistory());
 
   Future<void> _set(Library next) {

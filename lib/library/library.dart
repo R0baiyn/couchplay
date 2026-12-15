@@ -428,6 +428,7 @@ final class Library {
     this.progress = const {},
     this.channelFavorites = const [],
     this.recentChannels = const [],
+    this.channelVersions = const [],
   });
 
   static const version = 1;
@@ -443,6 +444,11 @@ final class Library {
 
   /// Chaînes regardées, la plus récente en premier, sans doublon.
   final List<SavedChannel> recentChannels;
+
+  /// Ids des versions choisies, une par chaîne qui en a plusieurs, la
+  /// dernière choisie à la fin. Des ids seuls : un choix survit à une chaîne
+  /// renommée ou à une catégorie masquée (D-134).
+  final List<String> channelVersions;
 
   /// Lit `library.json` ; les entrées illisibles sont ignorées une à une.
   /// Avec [now], un replay sorti de l'archive est écarté : la prochaine
@@ -465,6 +471,9 @@ final class Library {
       recentChannels: _channels(channels['recent'])
           .take(maxRecentChannels)
           .toList(),
+      channelVersions: {
+        for (final id in asList(channels['versions'])) ?asId(id),
+      }.toList(),
     );
   }
 
@@ -489,10 +498,13 @@ final class Library {
       for (final MapEntry(:key, :value) in progress.entries)
         key: value.toJson(),
     },
-    if (channelFavorites.isNotEmpty || recentChannels.isNotEmpty)
+    if (channelFavorites.isNotEmpty ||
+        recentChannels.isNotEmpty ||
+        channelVersions.isNotEmpty)
       'channels': {
         'favorites': [for (final c in channelFavorites) c.toJson()],
         'recent': [for (final c in recentChannels) c.toJson()],
+        if (channelVersions.isNotEmpty) 'versions': channelVersions,
       },
   };
 
@@ -501,11 +513,13 @@ final class Library {
     Map<String, Progress>? progress,
     List<SavedChannel>? channelFavorites,
     List<SavedChannel>? recentChannels,
+    List<String>? channelVersions,
   }) => Library(
     favorites: favorites ?? this.favorites,
     progress: progress ?? this.progress,
     channelFavorites: channelFavorites ?? this.channelFavorites,
     recentChannels: recentChannels ?? this.recentChannels,
+    channelVersions: channelVersions ?? this.channelVersions,
   );
 
   /// Favoris, le plus récent en premier.
@@ -525,8 +539,8 @@ final class Library {
   Library withoutProgress(String key) =>
       _copy(progress: {...progress}..remove(key));
 
-  /// Historique vidé, chaînes récentes comprises ; favoris et chaînes
-  /// favorites intacts.
+  /// Historique vidé, chaînes récentes comprises ; favoris, chaînes
+  /// favorites et versions choisies intacts.
   Library withoutHistory() =>
       _copy(progress: const {}, recentChannels: const []);
 
@@ -558,6 +572,21 @@ final class Library {
     recentChannels: [
       for (final c in recentChannels)
         if (!ids.contains(c.id)) c,
+    ],
+  );
+
+  /// Version choisie d'une chaîne dont les versions sont [versionIds],
+  /// `null` sans choix. La dernière choisie l'emporte : deux choix faits
+  /// quand leurs catégories étaient séparées peuvent se retrouver ensemble.
+  String? chosenVersion(Set<String> versionIds) =>
+      channelVersions.where(versionIds.contains).lastOrNull;
+
+  /// [id] choisie parmi [versionIds], à la place du choix d'avant.
+  Library withChannelVersion(String id, Set<String> versionIds) => _copy(
+    channelVersions: [
+      for (final v in channelVersions)
+        if (v != id && !versionIds.contains(v)) v,
+      id,
     ],
   );
 

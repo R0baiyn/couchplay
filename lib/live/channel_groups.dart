@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../catalog/catalog_settings.dart';
 import '../catalog/category_filter.dart';
+import '../library/library.dart';
 import '../server/item_name.dart';
 import '../server/models.dart';
 import 'channel.dart';
@@ -180,4 +181,46 @@ Channel mainVersion(List<Channel> versions) {
   int rank(Channel c) =>
       (c.archiveDays > 0 ? 2 : 0) + (c.epgChannelId != null ? 1 : 0);
   return versions.reduce((best, v) => rank(v) > rank(best) ? v : best);
+}
+
+/// Version de [channel] à jouer (D-131) : celle choisie ([library]), sinon
+/// [previous] si c'en est une (chaîne rouverte), sinon la qualité exacte de
+/// [previous], la version regardée avant un zapping, sinon « HD », sinon la
+/// principale. À qualité égale, la principale d'abord, puis par `num`.
+Channel versionToPlay(Channel channel, Library library, {Channel? previous}) {
+  final ids = channel.versionIds;
+  final known =
+      library.chosenVersion(ids) ??
+      (ids.contains(previous?.id) ? previous!.id : null);
+  final versions = channel.versions;
+  if (known != null) return versions.firstWhere((v) => v.id == known);
+  final main = versions.firstWhere((v) => v.id == channel.id);
+  for (final quality in [?previous?.parsedName.quality, 'HD']) {
+    for (final version in [main, ...versions]) {
+      if (version.parsedName.quality == quality) return version;
+    }
+  }
+  return main;
+}
+
+/// Nom de chaque version de [channel], par id, tous différents : sa qualité,
+/// numérotée si plusieurs l'ont (« FHD 1 », « FHD 2 ») ; sans qualité, sa
+/// place (« Version 2 »).
+Map<String, String> versionLabels(Channel channel) {
+  final ranks = <String, int>{};
+  final counts = <String, int>{};
+  for (final version in channel.versions) {
+    if (version.parsedName.quality case final quality?) {
+      counts[quality] = (counts[quality] ?? 0) + 1;
+    }
+  }
+  return {
+    for (final (i, version) in channel.versions.indexed)
+      version.id: switch (version.parsedName.quality) {
+        null => 'Version ${i + 1}',
+        final quality when counts[quality] == 1 => quality,
+        final quality =>
+          '$quality ${ranks[quality] = (ranks[quality] ?? 0) + 1}',
+      },
+  };
 }

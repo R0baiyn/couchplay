@@ -195,6 +195,7 @@ void main() {
     final first = await container();
     final library = first.read(libraryProvider.notifier);
     await library.addChannelFavorite(id: '7', name: 'Sept', number: 7);
+    await library.chooseChannelVersion('71', {'7', '71'});
     await library.addRecentChannel(id: '8', name: 'Huit');
     await library.addRecentChannel(id: '9', name: 'Neuf', logo: 'https://x/9');
     expect(first.read(libraryProvider).isChannelFavorite('7'), isTrue);
@@ -202,6 +203,7 @@ void main() {
     await first.read(accountsProvider.notifier).activate('b');
     expect(first.read(libraryProvider).channelFavorites, isEmpty);
     expect(first.read(libraryProvider).recentChannels, isEmpty);
+    expect(first.read(libraryProvider).channelVersions, isEmpty);
     await first
         .read(libraryProvider.notifier)
         .addRecentChannel(id: '1', name: 'Une de B');
@@ -227,6 +229,7 @@ void main() {
 
     final third = await container();
     expect(third.read(libraryProvider).recentChannels, isEmpty);
+    expect(third.read(libraryProvider).channelVersions, ['71']);
     expect(third.read(libraryProvider).channelFavorites.map((c) => c.id), [
       '2',
     ]);
