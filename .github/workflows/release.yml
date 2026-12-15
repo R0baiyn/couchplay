@@ -62,7 +62,8 @@ jobs:
         with:
           flutter-version: 3.47.8
           channel: stable
-          cache: true
+          # Pas de cache : un SDK altéré passerait dans les fichiers publiés.
+          cache: false
 
       # Versions et empreintes exactes de pubspec.lock, sinon échec.
       - run: flutter pub get --enforce-lockfile
@@ -108,7 +109,8 @@ jobs:
         with:
           flutter-version: 3.47.8
           channel: stable
-          cache: true
+          # Pas de cache : un SDK altéré tournerait avec la clé de signature.
+          cache: false
 
       - run: flutter pub get --enforce-lockfile
 
@@ -204,11 +206,11 @@ jobs:
           name: android
           path: dist
 
-      # SHA256SUMS et SHA256SUMS.sig, publiés avec les fichiers : l'app
-      # Windows n'installe que ce qui y figure. La clé n'arrive que par
-      # l'environnement de cette étape, jamais en argument ni affichée ; une
-      # clé absente ou fausse arrête le job ici, avant toute release.
-      # `verify` relit avec la clé publique embarquée dans l'app.
+      # SHA256SUMS et SHA256SUMS.sig, publiés avec les fichiers : l'app,
+      # Windows comme Android, n'installe que ce qui y figure. La clé
+      # n'arrive que par l'environnement de cette étape, jamais en argument ni
+      # affichée ; une clé absente ou fausse arrête le job ici, avant toute
+      # release. `verify` relit avec la clé publique embarquée dans l'app.
       - name: Signature
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
