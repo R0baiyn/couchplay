@@ -143,6 +143,9 @@ void main() {
     Completer<void>? held;
     late Completer<void> asked;
 
+    /// Id de la prochaine session préparée.
+    late int nextId;
+
     File session() => File('${dir.path}/session');
 
     AndroidInstaller installer({int sdk = 31}) =>
@@ -172,6 +175,7 @@ void main() {
       failing = {};
       held = null;
       asked = Completer();
+      nextId = 7;
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add('${call.method}(${call.arguments})');
         if (call.method == 'prepareSession' && !asked.isCompleted) {
@@ -182,7 +186,7 @@ void main() {
           throw PlatformException(code: 'session', message: 'refusée');
         }
         return switch (call.method) {
-          'prepareSession' => 7,
+          'prepareSession' => nextId,
           'install' => 'com.exemple.installateur',
           _ => null,
         };
@@ -292,38 +296,74 @@ void main() {
     // annulée ou refusée.
     for (final code in [1, 2, 3, 4, 5, 6, 7]) {
       test('statut $code : onFailed une seule fois', () async {
-        var failed = 0;
-        await installer().installNow(onFailed: () => failed++);
+        final failed = <bool>[];
+        await installer().installNow(onFailed: failed.add);
         await status(7, -1); // STATUS_PENDING_USER_ACTION
-        expect(failed, 0, reason: "l'écran d'Android attend la réponse");
+        expect(failed, isEmpty, reason: "l'écran d'Android attend la réponse");
         await status(7, code);
         await status(7, code);
-        expect(failed, 1);
+        expect(failed, [code != 3], reason: "vrai : l'installateur s'ouvre");
       });
     }
 
+    test("échec, installateur introuvable : onFailed sans suite", () async {
+      failing.add('install');
+      final failed = <bool>[];
+      await installer().installNow(onFailed: failed.add);
+      await status(7, 1); // STATUS_FAILURE
+      expect(failed, [false]);
+    });
+
     test('statut 0 (réussite) : pas de onFailed', () async {
       var failed = 0;
-      await installer().installNow(onFailed: () => failed++);
+      await installer().installNow(onFailed: (_) => failed++);
       await status(7, 0);
       expect(failed, 0);
     });
 
     test("session impossible, installateur d'Android : onFailed", () async {
       failing.add('commitSession');
-      var failed = 0;
-      await installer().installNow(onFailed: () => failed++);
-      expect(failed, 1);
+      final failed = <bool>[];
+      await installer().installNow(onFailed: failed.add);
+      expect(failed, [true]);
       expect(calls.last, 'install(null)');
     });
 
     test('« Plus tard » ensuite : aucun onFailed', () async {
       var failed = 0;
       final subject = installer();
-      await subject.installNow(onFailed: () => failed++);
+      await subject.installNow(onFailed: (_) => failed++);
       await subject.installOnLeave();
       await status(7, 3);
       expect(failed, 0);
+    });
+
+    // Préparer une session abandonne celle qui attend une confirmation, et
+    // Android peut l'annoncer (statut 3) : ce n'est pas la réponse attendue.
+    test('session remplacée par une autre : son statut ne dit rien', () async {
+      final subject = installer();
+      await subject.installNow();
+      nextId = 8;
+      final failed = <bool>[];
+      await subject.installNow(onFailed: failed.add);
+      await status(7, 3);
+      expect(failed, isEmpty);
+      await status(8, 3);
+      expect(failed, [false]);
+    });
+
+    test('session abandonnée par « Plus tard » : onFailed muet', () async {
+      final subject = installer();
+      final failed = <bool>[];
+      await subject.installNow(onFailed: failed.add);
+      held = Completer();
+      asked = Completer();
+      final later = subject.installOnLeave();
+      await asked.future;
+      await status(7, 3);
+      held!.complete();
+      await later;
+      expect(failed, isEmpty);
     });
 
     // « Plus tard », puis « Mettre à jour » avant la fin du téléchargement :
@@ -334,7 +374,7 @@ void main() {
       final subject = installer();
       final later = subject.installOnLeave();
       await asked.future;
-      await subject.installNow(onFailed: () => failed++);
+      await subject.installNow(onFailed: (_) => failed++);
       held!.complete();
       await later;
       expect(calls, isNot(contains('armSession(null)')));

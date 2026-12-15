@@ -172,8 +172,9 @@ abstract interface class Installer {
 
   /// Installe tout de suite la mise à jour préparée. [onFailed] : appelé au
   /// plus une fois quand l'app ne se fermera pas comme [closingNotice]
-  /// l'annonce, parfois après le retour de ce futur.
-  Future<void> installNow({void Function()? onFailed});
+  /// l'annonce, parfois après le retour de ce futur. `fallback` :
+  /// l'installateur du système prend la suite ; sinon, rien ne s'installe.
+  Future<void> installNow({void Function(bool fallback)? onFailed});
 
   /// Après « Plus tard » : arme la mise à jour préparée, qui s'installera
   /// sans rien ouvrir quand l'app part (Android 12+, D-111, D-118). Rien
@@ -318,7 +319,10 @@ final class Updater {
   }
 
   /// Prépare [update] si ce n'est pas fait, puis l'installe tout de suite.
-  Future<void> installNow(Update update, {void Function()? onFailed}) async {
+  Future<void> installNow(
+    Update update, {
+    void Function(bool fallback)? onFailed,
+  }) async {
     await prepare(update);
     await installer.installNow(onFailed: onFailed);
   }

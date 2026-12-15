@@ -65,9 +65,9 @@ final class AndroidInstaller implements Installer {
 
   bool get _selfUpdate => sdk >= _selfUpdateSdk;
 
-  /// Statut d'une session annulée sur l'écran d'Android
-  /// (`STATUS_FAILURE_ABORTED`) : l'utilisateur a dit non, pas de second
-  /// écran.
+  /// Statut d'une session annulée sur l'écran d'Android ou refusée par son
+  /// vérificateur d'apps (`STATUS_FAILURE_ABORTED`, le même pour les deux) :
+  /// pas de second écran.
   static const _aborted = 3;
 
   /// Canal de `MainActivity.kt`. Il ne reçoit aucun chemin : l'APK est
@@ -220,37 +220,39 @@ final class AndroidInstaller implements Installer {
     await _forgetSession();
   }
 
-  /// Dès Android 12, la session est validée : Android installe sans rien
-  /// demander et ferme l'app ; son statut arrive à [_onStatus]. Session
-  /// impossible : l'installateur du système.
-  /// Validée en quittant ([installOnLeave]) : aucun écran ni repli ne
-  /// s'ouvre sur l'app partie.
-  var _quiet = false;
+  /// Session validée par le dernier [installNow], la seule dont le statut
+  /// compte. `null` : aucune en attente, ou armée pour le départ
+  /// ([installOnLeave]) : aucun écran ni repli ne s'ouvre sur l'app partie.
+  int? _committed;
 
   /// `onFailed` du dernier [installNow], pas encore appelé.
-  void Function()? _onFailed;
+  void Function(bool fallback)? _onFailed;
 
   /// Numéro du dernier choix ([installNow] ou [installOnLeave]) : un « Plus
   /// tard » dont la session finit de se préparer après un choix plus récent
   /// ne change plus rien.
   var _choice = 0;
 
-  /// L'app ne se fermera pas : dit une fois.
-  void _failed() {
+  /// L'app ne se fermera pas : dit une fois ([Installer.installNow]).
+  void _failed({required bool fallback}) {
     final onFailed = _onFailed;
     _onFailed = null;
-    onFailed?.call();
+    onFailed?.call(fallback);
   }
 
+  /// Dès Android 12, la session est validée : Android installe sans rien
+  /// demander et ferme l'app ; son statut arrive à [_onStatus]. Session
+  /// impossible : l'installateur du système.
   @override
-  Future<void> installNow({void Function()? onFailed}) async {
+  Future<void> installNow({void Function(bool fallback)? onFailed}) async {
     _choice++;
+    _committed = null;
     _onFailed = onFailed;
     await _delete(_leave);
     if (_selfUpdate) {
       try {
         final id = await _prepareSession();
-        _quiet = false;
+        _committed = id;
         _channel.setMethodCallHandler(_onStatus);
         await _channel.invokeMethod<void>('commitSession', id);
         await _forgetSession();
@@ -261,11 +263,12 @@ final class AndroidInstaller implements Installer {
           "Mise à jour : session impossible, installateur d'Android",
           error: e.code,
         );
+        _committed = null;
         await _forgetSession();
       }
     }
     // Android demandera une confirmation : pas de fermeture d'office.
-    _failed();
+    _failed(fallback: true);
     await _openInstaller();
   }
 
@@ -278,11 +281,11 @@ final class AndroidInstaller implements Installer {
   Future<void> installOnLeave() async {
     if (!_selfUpdate) return;
     final choice = ++_choice;
+    _committed = null;
+    _onFailed = null;
     try {
       final id = await _prepareSession();
       if (choice != _choice) return;
-      _quiet = true;
-      _onFailed = null;
       _channel.setMethodCallHandler(_onStatus);
       // Synchrone : un « Mettre à jour » choisi ensuite efface toujours ce
       // marqueur, jamais l'inverse.
@@ -291,23 +294,31 @@ final class AndroidInstaller implements Installer {
       log('Mise à jour : session $id armée pour le départ');
     } on PlatformException catch (e) {
       log('Mise à jour : session impossible à armer', error: e.code);
-      await _delete(_leave);
+      if (choice == _choice) await _delete(_leave);
     }
   }
 
   /// Statut d'une session validée (`sessionStatus` de `MainActivity.kt`).
   /// Confirmation demandée (-1) : l'écran d'Android est déjà ouvert (sauf
   /// en quittant) ; réussite (0) : Android ferme l'app. Échec : l'app reste,
-  /// [_failed] le dit, puis l'installateur du système s'ouvre, sauf si elle a
-  /// été annulée sur cet écran. En quittant : rien.
+  /// l'installateur du système s'ouvre, sauf pour le statut 3, et [_failed]
+  /// le dit. En quittant, ou pour une session remplacée depuis (Android peut
+  /// annoncer son abandon) : rien.
   Future<void> _onStatus(MethodCall call) async {
     if (call.method != 'sessionStatus') return;
     final args = call.arguments as Map<Object?, Object?>;
     final status = args['status'];
     log('Mise à jour : session ${args['id']} : statut $status');
-    if (_quiet || status is! int || status <= 0) return;
-    _failed();
-    if (status != _aborted) await _openInstaller();
+    if (args['id'] != _committed || status is! int || status <= 0) return;
+    _committed = null;
+    if (status == _aborted) return _failed(fallback: false);
+    try {
+      await _openInstaller();
+      _failed(fallback: true);
+    } on PlatformException catch (e) {
+      log("Mise à jour : installateur d'Android impossible", error: e.code);
+      _failed(fallback: false);
+    }
   }
 
   /// Ouvre l'installateur du système sur l'APK : Android demande une

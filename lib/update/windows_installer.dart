@@ -94,7 +94,7 @@ final class WindowsInstaller implements Installer {
   /// Demande la relance au script, puis ferme l'app : l'installation
   /// commence aussitôt.
   @override
-  Future<void> installNow({void Function()? onFailed}) async {
+  Future<void> installNow({void Function(bool fallback)? onFailed}) async {
     try {
       await _file('relaunch').create();
     } on FileSystemException {

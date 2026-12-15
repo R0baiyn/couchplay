@@ -38,7 +38,7 @@ final class _FakeInstaller implements Installer {
   final bool refused;
 
   /// Reçu par [installNow], à appeler quand Android annonce l'échec.
-  void Function()? onFailed;
+  void Function(bool fallback)? onFailed;
 
   var installs = 0;
   var prepares = 0;
@@ -60,10 +60,10 @@ final class _FakeInstaller implements Installer {
       prepares++;
 
   @override
-  Future<void> installNow({void Function()? onFailed}) async {
+  Future<void> installNow({void Function(bool fallback)? onFailed}) async {
     installs++;
     this.onFailed = onFailed;
-    if (refused) onFailed?.call();
+    if (refused) onFailed?.call(true);
     if (fails) throw PlatformException(code: 'install');
   }
 
@@ -85,6 +85,9 @@ final class _FakeInstaller implements Installer {
   @override
   Future<bool> ready(Update update) async => false;
 }
+
+/// Message d'une installation refusée ou annulée.
+const notInstalled = "La mise à jour n'a pas été installée.";
 
 /// Message de tout échec de la mise à jour (Q-29).
 const impossible = "Mise à jour impossible pour l'instant.";
@@ -203,9 +206,22 @@ void main() {
     await waitFor(tester, () => installer.installs > 0);
     expect(find.byType(SnackBar), findsOneWidget);
 
-    installer.onFailed!();
+    installer.onFailed!(true);
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets("refus sans suite : dit que rien n'a été installé", (
+    tester,
+  ) async {
+    final (_, installer) = await open(tester, closingNotice: 'Va se fermer.');
+    await tester.tap(find.byKey(const ValueKey('update.install')));
+    await waitFor(tester, () => installer.installs > 0);
+
+    installer.onFailed!(false);
+    await tester.pumpAndSettle();
+    expect(find.text('Va se fermer.'), findsNothing);
+    expect(find.text(notInstalled), findsOneWidget);
   });
 
   testWidgets('échec sous un autre message : lui reste, le sien se ferme', (
@@ -224,7 +240,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('update.install')));
     await waitFor(tester, () => installer.installs > 0);
 
-    installer.onFailed!();
+    installer.onFailed!(true);
     await tester.pumpAndSettle();
     expect(find.text('Autre message'), findsOneWidget);
 
@@ -267,7 +283,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);
 
-    installer.onFailed!();
+    installer.onFailed!(true);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

@@ -74,7 +74,8 @@ final class _FakeInstaller implements Installer {
   }
 
   @override
-  Future<void> installNow({void Function()? onFailed}) async => installs++;
+  Future<void> installNow({void Function(bool fallback)? onFailed}) async =>
+      installs++;
 
   /// Nombre d'appels à [installOnLeave].
   var leaves = 0;
@@ -646,7 +647,7 @@ void main() {
       var failed = 0;
       await Future.wait([
         subject.later(_apkUpdate()),
-        subject.installNow(_apkUpdate(), onFailed: () => failed++),
+        subject.installNow(_apkUpdate(), onFailed: (_) => failed++),
       ]);
       expect(calls, isNot(contains('armSession(null)')));
       expect(file('leave').existsSync(), isFalse);

@@ -155,9 +155,12 @@ Future<void> showUpdateDialog(
     // ou installe et ferme l'app quelques secondes plus tard : redit.
     await updater.installNow(
       update,
-      onFailed: () {
+      onFailed: (fallback) {
         failed = true;
         closeNotice();
+        if (!fallback) {
+          messenger.showSnackBar(const SnackBar(content: Text(_notInstalled)));
+        }
       },
     );
     navigator.pop();
@@ -255,6 +258,9 @@ Future<void> showUpdateDoneDialog(BuildContext context, UpdateDone done) =>
         ],
       ),
     );
+
+/// Refusée par Android, ou annulée sur son écran : il ne dit pas lequel.
+const _notInstalled = "La mise à jour n'a pas été installée.";
 
 /// Tout échec de la mise à jour, signature refusée comprise.
 const _impossible = "Mise à jour impossible pour l'instant.";
