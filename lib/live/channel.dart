@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../server/json_read.dart';
+import 'channel_name.dart';
 
 /// Une chaîne du direct, telle que `get_live_streams` la décrit.
 ///
@@ -15,7 +16,26 @@ final class Channel {
     this.epgChannelId,
     this.categoryId,
     this.archiveDays = 0,
+    this._parsedName,
+    this._versions = const [],
   });
+
+  /// Plusieurs [versions] d'une même chaîne (au moins 2) : [main] prête son
+  /// id, donc son flux et son archive ; l'id du guide et le logo qui lui
+  /// manquent viennent des autres.
+  factory Channel.grouped(Channel main, List<Channel> versions) => Channel(
+    id: main.id,
+    name: main.parsedName.display,
+    number: main.number,
+    logo: main.logo ?? versions.map((v) => v.logo).nonNulls.firstOrNull,
+    epgChannelId:
+        main.epgChannelId ??
+        versions.map((v) => v.epgChannelId).nonNulls.firstOrNull,
+    categoryId: main.categoryId,
+    archiveDays: main.archiveDays,
+    parsedName: main.parsedName,
+    versions: versions,
+  );
 
   /// `stream_id`, en texte comme les autres ids.
   final String id;
@@ -33,6 +53,27 @@ final class Channel {
 
   /// Jours d'archive (`tv_archive_duration`) ; 0 = pas de replay.
   final int archiveDays;
+
+  final ChannelName? _parsedName;
+
+  /// Décomposition d'une chaîne faite à la main, calculée une fois : le
+  /// constructeur reste `const`, donc pas de champ `late`.
+  static final _parsedLater = Expando<ChannelName>();
+
+  /// [name] décomposé, calculé au décodage pour les chaînes du serveur.
+  ChannelName get parsedName =>
+      _parsedName ?? (_parsedLater[this] ??= ChannelName.parse(name));
+
+  final List<Channel> _versions;
+
+  /// Versions de la chaîne telles que le serveur les donne (nom, qualité
+  /// dans [parsedName]), par `num`, celle de cet id comprise ; elle seule
+  /// hors d'un groupe.
+  List<Channel> get versions => _versions.isEmpty ? [this] : _versions;
+
+  /// Ids de toutes les [versions] : un id enregistré peut être n'importe
+  /// lequel.
+  Set<String> get versionIds => {for (final v in versions) v.id};
 }
 
 /// Chaînes d'une réponse de `get_live_streams`, triées par `num` (tri stable,
@@ -79,6 +120,7 @@ Channel? _channel(Map<String, Object?> map) {
     epgChannelId: asId(map['epg_channel_id']),
     categoryId: asId(map['category_id']),
     archiveDays: _archiveDays(map),
+    parsedName: ChannelName.parse(name),
   );
 }
 

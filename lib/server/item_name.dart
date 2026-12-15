@@ -14,7 +14,7 @@ final class ItemName {
   });
 
   factory ItemName.parse(String name) {
-    final match = _country.firstMatch(name);
+    final match = countryPrefix.firstMatch(name);
     var title = match == null ? name : name.substring(match.end);
     String? quality;
     String? language;
@@ -28,13 +28,9 @@ final class ItemName {
       return ' ';
     }
 
-    title = title
-        .replaceAllMapped(_label, take)
-        .replaceAllMapped(_upperLabel, take)
-        .replaceAll(_emptyBrackets, ' ')
-        .replaceAll(_spaces, ' ')
-        .trim()
-        .replaceAll(_edgeSeparators, '');
+    title = tidyTitle(
+      title.replaceAllMapped(_label, take).replaceAllMapped(_upperLabel, take),
+    );
     final year = int.tryParse(yearInParentheses.firstMatch(title)?[1] ?? '');
     return ItemName(
       display: title.isEmpty ? name.trim() : title,
@@ -77,6 +73,14 @@ final class ItemName {
   bool get frenchAudio => !_originalLanguages.contains(language);
 }
 
+/// [title] une fois ses étiquettes retirées : sans crochets vides, espaces
+/// en trop ni séparateurs au bord.
+String tidyTitle(String title) => title
+    .replaceAll(_emptyBrackets, ' ')
+    .replaceAll(_spaces, ' ')
+    .trim()
+    .replaceAll(_edgeSeparators, '');
+
 /// Texte ramené à l'essentiel pour comparer : minuscules, sans accents,
 /// ponctuation remplacée par des espaces, espaces simples.
 /// « L'Été  d'Éloïse ! » donne « l ete d eloise ».
@@ -106,10 +110,10 @@ String normalize(String text) {
   return result.endsWith(' ') ? result.substring(0, result.length - 1) : result;
 }
 
-// Préfixe pays, seulement parmi des codes connus, et suivi d'un séparateur :
-// « FR · Drame », « FR - Mirage », « |FR| Titre ». « ZORA - Or »,
-// « DBZ : … » ou « IT (2017) » gardent leur nom.
-final _country = RegExp(
+/// Préfixe pays, seulement parmi des codes connus, et suivi d'un séparateur :
+/// « FR · Drame », « FR - Mirage », « |FR| Titre ». « ZORA - Or »,
+/// « DBZ : … » ou « IT (2017) » gardent leur nom.
+final countryPrefix = RegExp(
   r'^\s*(?:\|\s*(?:' +
       _countries +
       r')\s*\||(?:' +
