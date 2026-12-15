@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../library/library.dart';
 import '../player/player_next_up.dart';
 import 'channel.dart';
+import 'channel_groups.dart';
 import 'guide.dart';
 import 'live_player_screen.dart';
 import 'live_providers.dart';
@@ -41,9 +42,11 @@ import 'replay_repository.dart';
 NextProgramme? Function(PlayItem item) liveNextProgramme(Ref ref) => (item) {
   final slot = item.replay;
   if (slot == null || !ref.read(liveCatalogProvider.exists)) return null;
-  final catalog = ref.read(liveCatalogProvider).value?.value;
-  final channel = catalog?.byId[item.id];
-  if (catalog == null || channel == null) return null;
+  final groups = ref.read(liveGroupsProvider).value;
+  // La chaîne de la liste, pas sa version : la grille de la page Replay est
+  // gardée pour elle.
+  final channel = groups?.find(item.id);
+  if (groups == null || channel == null) return null;
   final grid = channelReplayProvider(channel);
   final next = nextProgrammeAfter(
     slot,
@@ -70,7 +73,10 @@ NextProgramme? Function(PlayItem item) liveNextProgramme(Ref ref) => (item) {
     ),
   );
   if (!next.live) return (item: replay, live: null);
-  final channels = catalog.byCategory[channel.categoryId] ?? [channel];
+  final channels =
+      groups.channelsOf(channel.categoryId) ??
+      groups.catalog.byCategory[channel.categoryId] ??
+      [channel];
   return (
     item: replay,
     live: (context) => replaceWithLivePlayer(context, channel, channels),

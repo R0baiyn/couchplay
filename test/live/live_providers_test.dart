@@ -104,7 +104,12 @@ void main() {
               in c.read(visibleLiveCategoriesProvider).requireValue)
             category.id,
         ],
-        ['104', '1', '105', '543', '12', '1739', '1826', '1811'],
+        // La 1 (FRANCE FHD) est réunie à la 104.
+        ['104', '105', '543', '12', '1739', '1826', '1811'],
+      );
+      expect(
+        c.read(visibleLiveCategoriesProvider).requireValue.first.name,
+        'FRANCE',
       );
       expect(ids(c.read(liveChannelsProvider('104'))), [
         '9001',
@@ -113,10 +118,18 @@ void main() {
         '9004',
         '9005',
       ]);
+      // Une seule entrée par chaîne, avec ses versions.
+      final one = c.read(liveChannelsProvider('104')).requireValue.first;
+      expect(one.name, 'Chaîne 1');
+      expect(one.versionIds, {'9001', '9006'});
+      expect(one.archiveDays, 10);
+      // Une catégorie masquée n'a rien à montrer.
+      expect(c.read(liveChannelsProvider('60')).requireValue, isEmpty);
       expect(c.read(liveChannelsProvider('inconnue')).requireValue, isEmpty);
       // Dans l'ordre des catégories visibles : ni Belgique, ni Radio.
       expect(ids(c.read(visibleChannelsProvider)), [
-        for (var i = 9001; i <= 9015; i++) '$i',
+        for (var i = 9001; i <= 9015; i++)
+          if (i != 9006 && i != 9007) '$i',
       ]);
     },
   );
@@ -124,7 +137,7 @@ void main() {
   test('changement de compte : aucune chaîne de l’un chez l’autre', () async {
     final c = await container();
     await activate(c, 'a');
-    expect(ids(c.read(visibleChannelsProvider)), hasLength(15));
+    expect(ids(c.read(visibleChannelsProvider)), hasLength(13));
 
     await activate(c, 'b');
     expect(ids(c.read(visibleChannelsProvider)), ['7777']);

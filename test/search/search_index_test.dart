@@ -175,7 +175,7 @@ void main() {
   group('chaînes', () {
     List<SearchableChannel> index(List<String> names) => [
       for (final (i, name) in names.indexed)
-        (channel: Channel(id: '$i', name: name), text: normalize(name)),
+        searchableChannel(Channel(id: '$i', name: name)),
     ];
     List<String> found(List<String> names, String query) => [
       for (final c in searchChannels(index(names), query)) c.name,
@@ -191,11 +191,29 @@ void main() {
       expect(found(names, 'zzz'), isEmpty);
     });
 
-    test('qualités d\'une même chaîne : deux résultats, pas fusionnés', () {
+    test('qualités non regroupées : deux résultats', () {
       expect(found(["L'EQUIPE FHD", "L'EQUIPE SD"], "l'equipe"), [
         "L'EQUIPE FHD",
         "L'EQUIPE SD",
       ]);
+    });
+
+    test('chaîne regroupée : trouvée par le nom de chaque version, devant si '
+        'le nom affiché commence par la recherche', () {
+      const hd = Channel(id: '1', name: 'Une HD');
+      const fhd = Channel(id: '2', name: 'FR | Une FHD [H265]');
+      final entries = [
+        searchableChannel(const Channel(id: '3', name: 'Encore Une')),
+        searchableChannel(Channel.grouped(hd, const [hd, fhd])),
+      ];
+      List<String> ids(String query) => [
+        for (final c in searchChannels(entries, query)) c.id,
+      ];
+      expect(ids('une fhd'), ['1']);
+      expect(ids('une hd'), ['1']);
+      expect(ids('h265'), ['1']);
+      expect(ids('une'), ['1', '3']);
+      expect(ids('une sd'), isEmpty);
     });
 
     test('nom qui commence par la recherche : devant, ordre gardé sinon', () {

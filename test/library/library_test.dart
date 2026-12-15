@@ -461,7 +461,7 @@ void main() {
           .withChannelFavorite(channel('7', minutesLater: 5));
       expect(library.channelFavorites.map((c) => c.id), ['7', '3']);
       expect(library.isChannelFavorite('3'), isTrue);
-      final removed = library.withoutChannelFavorite('7');
+      final removed = library.withoutChannelFavorites({'7'});
       expect(removed.channelFavorites.map((c) => c.id), ['3']);
       expect(removed.isChannelFavorite('7'), isFalse);
     });
@@ -499,7 +499,7 @@ void main() {
       ]);
       expect(library.recentChannels.first.at, _t0.add(Duration(minutes: 20)));
       expect(
-        library.withoutRecentChannel('12').recentChannels.map((c) => c.id),
+        library.withoutRecentChannels({'12'}).recentChannels.map((c) => c.id),
         isNot(contains('12')),
       );
     });

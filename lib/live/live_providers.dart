@@ -9,13 +9,13 @@ import '../accounts/account_store.dart';
 import '../accounts/server_session.dart';
 import '../catalog/catalog_cache.dart';
 import '../catalog/catalog_repository.dart';
-import '../catalog/catalog_settings.dart';
 import '../library/library.dart';
 import '../library/library_store.dart';
 import '../logging.dart';
 import '../server/models.dart';
 import '../server/server_client.dart';
 import 'channel.dart';
+import 'channel_groups.dart';
 import 'guide.dart';
 import 'guide_layout.dart';
 import 'guide_repository.dart';
@@ -118,19 +118,17 @@ Future<Loaded<LiveCatalog>> _load(
 }
 
 /// Catégories du direct que le filtre du compte laisse voir (pays, adulte,
-/// exceptions `live:<id>`).
+/// exceptions `live:<id>`), les semblables réunies ([LiveGroups]).
 final visibleLiveCategoriesProvider =
-    Provider.autoDispose<AsyncValue<List<Category>>>((ref) {
-      final filter = ref.watch(catalogFilterProvider);
-      return ref
-          .watch(liveCatalogProvider)
-          .whenData((loaded) => filter.applyLive(loaded.value.categories));
-    });
+    Provider.autoDispose<AsyncValue<List<Category>>>(
+      (ref) =>
+          ref.watch(liveGroupsProvider).whenData((groups) => groups.categories),
+    );
 
-/// Chaînes d'une catégorie, triées par `num` ; vide pour une catégorie
-/// inconnue. [favoritesCategory], [recentCategory] et [replayCategory] : les
-/// chaînes favorites, récentes ou à archive (liste, grille et zapping restent
-/// dedans).
+/// Chaînes d'une catégorie, une fois chacune, triées par `num` ; vide pour
+/// une catégorie inconnue ou masquée. [favoritesCategory], [recentCategory]
+/// et [replayCategory] : les chaînes favorites, récentes ou à archive (liste,
+/// grille et zapping restent dedans).
 final liveChannelsProvider = Provider.autoDispose
     .family<AsyncValue<List<Channel>>, String>((ref, categoryId) {
       if (categoryId == favoritesCategory.id) {
@@ -143,10 +141,8 @@ final liveChannelsProvider = Provider.autoDispose
         return ref.watch(replayChannelsProvider);
       }
       return ref
-          .watch(liveCatalogProvider)
-          .whenData(
-            (loaded) => loaded.value.byCategory[categoryId] ?? const [],
-          );
+          .watch(liveGroupsProvider)
+          .whenData((groups) => groups.channelsOf(categoryId) ?? const []);
     });
 
 /// Entrées « Guide », « Favorites », « Récentes » puis « Replay » en tête du
@@ -180,8 +176,8 @@ final favoriteChannelsProvider =
         libraryProvider.select((l) => l.channelFavorites),
       );
       return ref
-          .watch(liveCatalogProvider)
-          .whenData((loaded) => sortedByNumber(_resolved(loaded.value, saved)));
+          .watch(liveGroupsProvider)
+          .whenData((groups) => sortedByNumber(_resolved(groups, saved)));
     });
 
 /// Chaînes récentes du compte, la plus récente en premier ; voir [_resolved].
@@ -190,24 +186,25 @@ final recentChannelsProvider = Provider.autoDispose<AsyncValue<List<Channel>>>((
 ) {
   final saved = ref.watch(libraryProvider.select((l) => l.recentChannels));
   return ref
-      .watch(liveCatalogProvider)
-      .whenData((loaded) => _resolved(loaded.value, saved));
+      .watch(liveGroupsProvider)
+      .whenData((groups) => _resolved(groups, saved));
 });
 
-/// Chaînes de `library.json` : une chaîne encore au catalogue en garde toutes
-/// les données (guide, catégorie), même masquée par le filtre ; une chaîne qui
-/// n'y est plus reste affichée telle qu'enregistrée (sans guide), pour pouvoir
-/// la lire ou la retirer.
-List<Channel> _resolved(LiveCatalog catalog, List<SavedChannel> saved) => [
-  for (final channel in saved)
-    catalog.byId[channel.id] ??
-        Channel(
-          id: channel.id,
-          name: channel.name,
-          number: channel.number,
-          logo: channel.logo,
-        ),
-];
+/// Chaînes de `library.json`, une fois chacune : un id enregistré mène à sa
+/// chaîne, quelle que soit la version (la première place gardée) ; une chaîne
+/// encore au catalogue en garde toutes les données (guide, catégorie), même
+/// masquée par le filtre ; une chaîne qui n'y est plus reste affichée telle
+/// qu'enregistrée (sans guide), pour pouvoir la lire ou la retirer.
+List<Channel> _resolved(LiveGroups groups, List<SavedChannel> saved) {
+  final seen = <String>{};
+  return [
+    for (final SavedChannel(:id, :name, :number, :logo) in saved)
+      if (groups.find(id) ??
+              Channel(id: id, name: name, number: number, logo: logo)
+          case final channel when seen.add(channel.id))
+        channel,
+  ];
+}
 
 /// Entrée qui prend la place de [id] quand elle disparaît de [before] à
 /// [after] : celle de même rang, sinon la dernière. Null si [id] n'était pas
@@ -249,17 +246,14 @@ final liveTabCategoriesProvider =
 /// Toutes les chaînes visibles, catégorie après catégorie : pour la
 /// recherche et le zapping.
 final visibleChannelsProvider = Provider.autoDispose<AsyncValue<List<Channel>>>(
-  (ref) {
-    final categories = ref.watch(visibleLiveCategoriesProvider);
-    return ref
-        .watch(liveCatalogProvider)
-        .whenData(
-          (loaded) => [
-            for (final category in categories.value ?? const <Category>[])
-              ...?loaded.value.byCategory[category.id],
-          ],
-        );
-  },
+  (ref) => ref
+      .watch(liveGroupsProvider)
+      .whenData(
+        (groups) => [
+          for (final category in groups.categories)
+            ...?groups.channelsOf(category.id),
+        ],
+      ),
 );
 
 /// Ids du guide (`epg_channel_id`) des chaînes et jours d'archive de

@@ -243,7 +243,8 @@ void main() {
     final loaded = await guide(c);
     expect(loaded.programmes, isEmpty);
     expect(c.read(guideProvider).hasError, isFalse);
-    expect(c.read(visibleChannelsProvider).requireValue, hasLength(15));
+    // 15 chaînes, dont 9006 et 9007, versions de 9001 et 9002.
+    expect(c.read(visibleChannelsProvider).requireValue, hasLength(13));
     expect(c.read(onAirProvider('chaine1.test')), isNull);
   });
 

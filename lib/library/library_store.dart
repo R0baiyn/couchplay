@@ -233,20 +233,27 @@ final class LibraryNotifier extends Notifier<Library> {
     String? logo,
   }) => _set(state.withChannelFavorite(_saved(id, name, number, logo)));
 
-  Future<void> removeChannelFavorite(String id) =>
-      _set(state.withoutChannelFavorite(id));
+  /// Toutes les versions d'une chaîne, en une écriture.
+  Future<void> removeChannelFavorites(Iterable<String> ids) =>
+      _set(state.withoutChannelFavorites(ids.toSet()));
 
-  /// Une chaîne a vraiment démarré : en tête des chaînes récentes.
+  /// Une chaîne a vraiment démarré : en tête des chaînes récentes, à la place
+  /// de ses autres versions ([versionIds]).
   Future<void> addRecentChannel({
     required String id,
     required String name,
     int? number,
     String? logo,
-  }) => _set(state.withRecentChannel(_saved(id, name, number, logo)));
+    Set<String> versionIds = const {},
+  }) => _set(
+    state
+        .withoutRecentChannels(versionIds)
+        .withRecentChannel(_saved(id, name, number, logo)),
+  );
 
-  /// « Retirer » d'une chaîne des récentes.
-  Future<void> removeRecentChannel(String id) =>
-      _set(state.withoutRecentChannel(id));
+  /// « Retirer » d'une chaîne des récentes, toutes ses versions.
+  Future<void> removeRecentChannels(Iterable<String> ids) =>
+      _set(state.withoutRecentChannels(ids.toSet()));
 
   static SavedChannel _saved(
     String id,

@@ -11,6 +11,7 @@ import 'package:couchplay/downloads/downloads.dart';
 import 'package:couchplay/format.dart';
 import 'package:couchplay/library/library.dart';
 import 'package:couchplay/library/library_store.dart';
+import 'package:couchplay/live/channel.dart';
 import 'package:couchplay/live/channel_list_view.dart';
 import 'package:couchplay/live/guide.dart';
 import 'package:couchplay/live/live_providers.dart';
@@ -58,6 +59,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(1280, 800),
     String? settings,
+    String? library,
     List<Override> overrides = const [],
     Guide guide = Guide.empty,
     void Function()? onGuideRefresh,
@@ -73,6 +75,9 @@ void main() {
       ..createSync(recursive: true);
     if (settings != null) {
       File('${account.path}/catalog_settings.json').writeAsStringSync(settings);
+    }
+    if (library != null) {
+      File('${account.path}/library.json').writeAsStringSync(library);
     }
     final store = await tester.runAsync(() async {
       final store = await AccountStore.open();
@@ -145,16 +150,22 @@ void main() {
     await pump(tester);
 
     expect(byKey('live.categoryTile.104'), findsOneWidget);
-    expect(byKey('live.categoryTile.1'), findsOneWidget);
+    // FRANCE FHD (1) : réunie à FRANCE HD.
+    expect(byKey('live.categoryTile.1'), findsNothing);
+    expect(byKey('live.categoryTile.105'), findsOneWidget);
     // BELGIUM : masquée par le filtre du compte.
     expect(byKey('live.categoryTile.60'), findsNothing);
-    expect(inChannel('9001', find.text('Chaîne 1 HD')), findsOneWidget);
+    // Deux versions : le nom sans qualité ; une seule : celui du serveur.
+    expect(inChannel('9001', find.text('Chaîne 1')), findsOneWidget);
+    expect(inChannel('9003', find.text('Chaîne 3 HD')), findsOneWidget);
     expect(inChannel('9001', find.text('1')), findsOneWidget);
-    // FHD, pas encore choisie.
+    // Version FHD de la 9001.
     expect(byKey('live.channel.9006'), findsNothing);
+    // SD, pas encore choisie.
+    expect(byKey('live.channel.9008'), findsNothing);
 
-    await tap(tester, 'live.categoryTile.1');
-    expect(byKey('live.channel.9006'), findsOneWidget);
+    await tap(tester, 'live.categoryTile.105');
+    expect(byKey('live.channel.9008'), findsOneWidget);
     expect(byKey('live.channel.9001'), findsNothing);
   });
 
@@ -173,8 +184,8 @@ void main() {
     await pump(tester, size: const Size(360, 740));
     expect(byKey('live.categoryTile.104'), findsNothing);
     await tap(tester, 'live.categoryPicker');
-    await tap(tester, 'live.categorySheetTile.1');
-    expect(byKey('live.channel.9006'), findsOneWidget);
+    await tap(tester, 'live.categorySheetTile.105');
+    expect(byKey('live.channel.9008'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -182,14 +193,14 @@ void main() {
       'donne le focus à sa 1re chaîne', (tester) async {
     await pump(tester, size: const Size(360, 740));
     await tap(tester, 'live.categoryPicker');
-    // Le panneau s'ouvre sur la catégorie affichée (104) ; la suivante : 1.
+    // Le panneau s'ouvre sur la catégorie affichée (104) ; la suivante : 105.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await settle(tester);
     final first = ProviderScope.containerOf(
       tester.element(find.byType(LiveScreen)),
-    ).read(liveChannelsProvider('1')).requireValue.first;
+    ).read(liveChannelsProvider('105')).requireValue.first;
     expect(focused(), first.id);
   });
 
@@ -479,6 +490,62 @@ void main() {
       expect(byKey('live.channel.9002'), findsNothing);
     });
 
+    testWidgets('deux versions enregistrées avant le regroupement : une seule '
+        'entrée, et le cœur retire les deux', (tester) async {
+      const saved =
+          '[{"id":"9006","name":"Chaîne 1 FHD","at":"2026-11-25T20:00:00Z"},'
+          '{"id":"9001","name":"Chaîne 1 HD","at":"2026-11-26T20:00:00Z"},'
+          '{"id":"9007","name":"Chaîne 2 FHD","at":"2026-11-27T20:00:00Z"},'
+          // D'une catégorie masquée, puis disparue du serveur.
+          '{"id":"9016","name":"Chaîne 8","at":"2026-11-27T21:00:00Z"},'
+          '{"id":"9999","name":"Perdue","at":"2026-11-27T22:00:00Z"}]';
+      await pump(
+        tester,
+        library:
+            '{"version":1,"favorites":{},"progress":{},'
+            '"channels":{"favorites":$saved,"recent":$saved}}',
+      );
+      List<String> shown(Provider<AsyncValue<List<Channel>>> provider) => [
+        for (final c in container(tester).read(provider).requireValue) c.id,
+      ];
+      const all = ['9001', '9002', '9016', '9999'];
+      expect(shown(favoriteChannelsProvider), all);
+      expect(shown(recentChannelsProvider), all);
+
+      await tap(tester, 'live.categoryTile.favorites');
+      expect(inChannel('9002', find.byIcon(Icons.favorite)), findsOneWidget);
+      await tap(tester, 'live.favorite.9001');
+      expect(library(tester).channelFavorites.map((c) => c.id), [
+        '9007',
+        '9016',
+        '9999',
+      ]);
+      expect(byKey('live.channel.9001'), findsNothing);
+
+      // Regardée : en tête des récentes, une seule fois.
+      await tap(tester, 'live.categoryTile.recent');
+      await tap(tester, 'live.channel.9001');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(library(tester).recentChannels.map((c) => c.id), [
+        '9001',
+        '9007',
+        '9016',
+        '9999',
+      ]);
+      expect(focused(), '9001');
+
+      // Retirée : toutes ses versions.
+      await tester.longPress(byKey('live.channel.9002'));
+      await settle(tester);
+      await tap(tester, 'confirm.action');
+      expect(library(tester).recentChannels.map((c) => c.id), [
+        '9001',
+        '9016',
+        '9999',
+      ]);
+    });
+
     testWidgets('OK maintenu : favorite ajoutée puis retirée, avec un '
         'message ; le lecteur ne s\'ouvre pas', (tester) async {
       await pump(tester);
@@ -516,7 +583,7 @@ void main() {
       await tester.pump(LiveTuner.zapDelay);
       await settle(tester);
       expect(library(tester).recentChannels.map((c) => c.id), ['9002', '9001']);
-      expect(library(tester).recentChannels.first.name, 'Chaîne 2 HD');
+      expect(library(tester).recentChannels.first.name, 'Chaîne 2');
 
       // Toucher l'image affiche les barres, avec le cœur.
       await tester.tap(byKey('live.player.video'));
@@ -570,7 +637,7 @@ void main() {
         lessThan(tester.getTopLeft(byKey('live.channel.9001')).dy),
       );
       // Les données du catalogue, pas le nom enregistré.
-      expect(inChannel('9001', find.text('Chaîne 1 HD')), findsOneWidget);
+      expect(inChannel('9001', find.text('Chaîne 1')), findsOneWidget);
 
       // « Effacer l'historique » : l'entrée disparaît.
       unawaited(
@@ -997,7 +1064,7 @@ void main() {
       );
       await tap(tester, 'live.guide.open');
       expect(byKey('live.guide'), findsOneWidget);
-      expect(find.text('Guide · FRANCE HD'), findsOneWidget);
+      expect(find.text('Guide · FRANCE'), findsOneWidget);
     });
 
     testWidgets('« Guide » n’est jamais la catégorie d’arrivée ni de repli', (
@@ -1067,7 +1134,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await settle(tester);
       expect(byKey('live.guide'), findsOneWidget);
-      expect(find.text('Guide · FRANCE HD'), findsOneWidget);
+      expect(find.text('Guide · FRANCE'), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await settle(tester);
@@ -1091,7 +1158,7 @@ void main() {
       expect(first.value, 'live.categorySheetTile.guide');
       await tap(tester, 'live.categorySheetTile.guide');
       expect(byKey('live.guide'), findsOneWidget);
-      expect(find.text('Guide · FRANCE HD'), findsOneWidget);
+      expect(find.text('Guide · FRANCE'), findsOneWidget);
 
       await tester.pageBack();
       await settle(tester);
@@ -1099,7 +1166,7 @@ void main() {
       expect(
         find.descendant(
           of: byKey('live.categoryPicker'),
-          matching: find.text('FRANCE HD'),
+          matching: find.text('FRANCE'),
         ),
         findsOneWidget,
       );

@@ -8,7 +8,6 @@ import 'package:couchplay/live/live_player_screen.dart';
 import 'package:couchplay/player/playback.dart';
 import 'package:couchplay/poster_tile.dart';
 import 'package:couchplay/search/search_index.dart';
-import 'package:couchplay/server/item_name.dart';
 import 'package:couchplay/television.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -133,10 +132,7 @@ void main() {
       overrides: [
         channelSearchIndexProvider.overrideWithValue(
           AsyncData([
-            (
-              channel: const Channel(id: '9011', name: 'Sport 1 FHD'),
-              text: normalize('Sport 1 FHD'),
-            ),
+            searchableChannel(const Channel(id: '9011', name: 'Sport 1 FHD')),
           ]),
         ),
       ],
@@ -203,7 +199,8 @@ void main() {
     expect(find.byKey(const ValueKey('search.results')), findsOneWidget);
   });
 
-  testWidgets('chaînes visibles trouvées par leur nom, chaque qualité à part ; '
+  testWidgets('chaînes visibles trouvées par leur nom, les qualités '
+      'regroupées ; '
       'OK ouvre le lecteur, zapping dans les chaînes trouvées', (tester) async {
     await pumpApp(
       tester,
@@ -226,11 +223,13 @@ void main() {
       find.byKey(const ValueKey('search.sectionChannels')),
       findsOneWidget,
     );
-    expect(find.text('Chaînes (3)'), findsOneWidget);
-    // HD, FHD et SD ; « Chaîne 10 » (EX-YU) est masquée par le filtre.
-    for (final id in ['9001', '9006', '9008']) {
+    expect(find.text('Chaînes (2)'), findsOneWidget);
+    // HD et FHD réunies sous la 9001 ; SD à part (sa catégorie ne ressemble
+    // pas assez aux autres) ; « Chaîne 10 » (EX-YU) est masquée par le filtre.
+    for (final id in ['9001', '9008']) {
       expect(find.byKey(ValueKey('live.channel.$id')), findsOneWidget);
     }
+    expect(find.byKey(const ValueKey('live.channel.9006')), findsNothing);
     expect(find.byKey(const ValueKey('live.channel.9020')), findsNothing);
     // Pas de « en cours » : la recherche ne charge pas le guide.
     expect(
@@ -240,14 +239,25 @@ void main() {
       everyElement(isFalse),
     );
 
-    await tester.tap(find.byKey(const ValueKey('live.channel.9006')));
+    // Le nom d'une autre version trouve la chaîne.
+    final field = find.byKey(const ValueKey('search.field'));
+    await tester.enterText(field, 'chaîne 1 fhd');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('live.channel.9001')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live.channel.9008')), findsNothing);
+    await tester.enterText(field, 'chaine 1');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+
+    await tester.tap(find.byKey(const ValueKey('live.channel.9008')));
     await tester.pump();
     await tester.pump();
     final player = tester.widget<LivePlayerScreen>(
       find.byType(LivePlayerScreen),
     );
-    expect(player.channel.id, '9006');
-    expect([for (final c in player.channels) c.id], ['9001', '9006', '9008']);
+    expect(player.channel.id, '9008');
+    expect([for (final c in player.channels) c.id], ['9001', '9008']);
     await tester.pumpWidget(const SizedBox.shrink());
     await settle(tester);
   });
@@ -256,12 +266,7 @@ void main() {
 // Les deux listes du compte et cette chaîne contiennent « le » : un film,
 // une série, une chaîne.
 final _soleil = channelSearchIndexProvider.overrideWithValue(
-  AsyncData([
-    (
-      channel: const Channel(id: '9011', name: 'Soleil'),
-      text: normalize('Soleil'),
-    ),
-  ]),
+  AsyncData([searchableChannel(const Channel(id: '9011', name: 'Soleil'))]),
 );
 
 Finder _byKey(String key) => find.byKey(ValueKey(key));

@@ -538,10 +538,10 @@ final class Library {
       ? this
       : _copy(channelFavorites: [...channelFavorites, channel]);
 
-  Library withoutChannelFavorite(String id) => _copy(
+  Library withoutChannelFavorites(Set<String> ids) => _copy(
     channelFavorites: [
       for (final c in channelFavorites)
-        if (c.id != id) c,
+        if (!ids.contains(c.id)) c,
     ],
   );
 
@@ -554,10 +554,10 @@ final class Library {
     ].take(maxRecentChannels).toList(),
   );
 
-  Library withoutRecentChannel(String id) => _copy(
+  Library withoutRecentChannels(Set<String> ids) => _copy(
     recentChannels: [
       for (final c in recentChannels)
-        if (c.id != id) c,
+        if (!ids.contains(c.id)) c,
     ],
   );
 

@@ -50,8 +50,17 @@ List<CatalogEntry> search(List<CatalogEntry> entries, String query) => _rank(
   query,
 );
 
-/// Une chaîne et son nom normalisé, calculé une fois par liste de chaînes.
-typedef SearchableChannel = ({Channel channel, String text});
+/// Une chaîne et ses noms normalisés : celui affiché, puis celui de chaque
+/// version (« une fhd » trouve la chaîne « Une »).
+typedef SearchableChannel = ({Channel channel, List<String> texts});
+
+SearchableChannel searchableChannel(Channel channel) => (
+  channel: channel,
+  texts: {
+    normalize(channel.name),
+    for (final version in channel.versions) normalize(version.name),
+  }.toList(),
+);
 
 /// Chaînes visibles prêtes à chercher : refaites seulement quand la liste
 /// ou le filtre changent, pas à chaque frappe. Sans valeur pendant un
@@ -63,16 +72,15 @@ final channelSearchIndexProvider =
           .watch(visibleChannelsProvider)
           .whenData(
             (channels) => [
-              for (final channel in channels)
-                (channel: channel, text: normalize(channel.name)),
+              for (final channel in channels) searchableChannel(channel),
             ],
           ),
     );
 
-/// Chaînes dont le nom contient chaque mot de [query], même règle que
-/// [search]. Les variantes d'une chaîne (`FHD`, `SD`) restent séparées.
+/// Chaînes dont un nom (de n'importe quelle version) contient chaque mot de
+/// [query], même règle que [search].
 List<Channel> searchChannels(List<SearchableChannel> index, String query) => [
-  for (final (:channel, text: _) in _rank(index, (c) => [c.text], query))
+  for (final (:channel, texts: _) in _rank(index, (c) => c.texts, query))
     channel,
 ];
 

@@ -1,16 +1,22 @@
 import 'dart:convert';
 
 import 'package:couchplay/catalog/catalog_repository.dart';
+import 'package:couchplay/catalog/catalog_settings.dart';
+import 'package:couchplay/catalog/category_filter.dart';
 import 'package:couchplay/library/library.dart';
 import 'package:couchplay/live/channel.dart';
+import 'package:couchplay/live/channel_groups.dart';
 import 'package:couchplay/live/guide.dart';
+import 'package:couchplay/live/live_player_screen.dart';
 import 'package:couchplay/live/live_providers.dart';
 import 'package:couchplay/live/replay_next.dart';
 import 'package:couchplay/live/replay_providers.dart';
 import 'package:couchplay/live/replay_repository.dart';
 import 'package:couchplay/player/player_next_up.dart';
+import 'package:couchplay/server/models.dart';
 import 'package:couchplay/server/server_client.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -34,6 +40,15 @@ Programme _at(int hour, int minute, int minutes, String title) => Programme(
   stop: DateTime.utc(2026, 12, 4, hour, minute + minutes),
   title: title,
 );
+
+/// La dernière route posée à la place d'une autre.
+class _Replaced extends NavigatorObserver {
+  Route<void>? last;
+
+  @override
+  void didReplace({Route<void>? newRoute, Route<void>? oldRoute}) =>
+      last = newRoute;
+}
 
 void main() {
   group('nextProgrammeAfter', () {
@@ -101,7 +116,11 @@ void main() {
     );
     late int asked;
 
-    ProviderContainer container(DateTime now, {List<Programme>? guide}) {
+    ProviderContainer container(
+      DateTime now, {
+      List<Programme>? guide,
+      LiveCatalog? catalog,
+    }) {
       asked = 0;
       final server = FakeAdapter((options) async {
         asked++;
@@ -121,8 +140,12 @@ void main() {
       final c = ProviderContainer.test(
         overrides: [
           liveCatalogProvider.overrideWithBuild(
-            (ref, notifier) async =>
-                Loaded(LiveCatalog(const [], const [one, sansGuide])),
+            (ref, notifier) async => Loaded(
+              catalog ?? LiveCatalog(const [], const [one, sansGuide]),
+            ),
+          ),
+          catalogFilterProvider.overrideWithBuild(
+            (ref, notifier) => const CatalogFilter(tags: {}),
           ),
           guideProvider.overrideWith(
             () => FixedGuide(
@@ -226,5 +249,65 @@ void main() {
         expect(asked, 1);
       },
     );
+
+    testWidgets('chaîne à plusieurs versions : la grille de la page Replay, '
+        'et le direct avec la liste regroupée', (tester) async {
+      // La page Replay a ouvert la principale ; le replay commencé avant le
+      // regroupement porte l'id d'une autre version.
+      final c = container(
+        DateTime.utc(2026, 12, 4, 19, 50),
+        catalog: LiveCatalog(
+          const [Category(id: '7', name: 'TOUT')],
+          const [
+            Channel(id: '1', name: 'Deux SD', categoryId: '7'),
+            Channel(
+              id: '9002',
+              name: 'Deux HD',
+              categoryId: '7',
+              archiveDays: 3,
+            ),
+            Channel(id: '3', name: 'Trois', categoryId: '7'),
+          ],
+        ),
+      );
+      // Dans la vraie boucle : minuteries de riverpod, grille décodée par un
+      // isolate.
+      await tester.runAsync(() async {
+        c.listen(liveGroupsProvider, (_, _) {});
+        await c.read(liveCatalogProvider.future);
+        final main = c.read(liveChannelsProvider('7')).requireValue.first;
+        final grid = channelReplayProvider(main);
+        c.listen(grid, (_, _) {});
+        await c.read(grid.future);
+      });
+      final channels = c.read(liveGroupsProvider).requireValue.channelsOf('7')!;
+      expect(channels.map((v) => v.id), ['9002', '3']);
+
+      for (final id in ['9002', '1']) {
+        final next = nextOf(
+          c,
+          PlayItem.replay(id: id, name: 'Deux', replay: _journal),
+        )!;
+        expect(next.item.replay?.programme, 'La météo');
+
+        final routes = _Replaced();
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey(id),
+            navigatorObservers: [routes],
+            home: const SizedBox(),
+          ),
+        );
+        final context = tester.element(find.byType(SizedBox));
+        next.live!(context);
+        // L'écran du lecteur, sans le monter.
+        final screen = (routes.last! as MaterialPageRoute).builder(
+          context,
+        ) as LivePlayerScreen;
+        expect(screen.channel, same(channels.first));
+        expect(screen.channels, same(channels));
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 }
