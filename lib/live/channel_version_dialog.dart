@@ -44,23 +44,36 @@ Future<String?> showVersionDialog(
 
 /// Bouton « Version » du lecteur : dans les barres, et en toutes lettres
 /// ([text]) à côté de « Réessayer » quand la version choisie est refusée.
+/// [onClosed] suit la fin de [onPressed] si le bouton est toujours là : les
+/// barres ont pu se masquer sous la fenêtre, qui lui rend le focus.
 class VersionButton extends StatelessWidget {
-  const VersionButton({super.key, required this.onPressed, this.text = false});
+  const VersionButton({
+    super.key,
+    required this.onPressed,
+    this.onClosed,
+    this.text = false,
+  });
 
-  final VoidCallback onPressed;
+  final Future<void> Function() onPressed;
+  final VoidCallback? onClosed;
   final bool text;
+
+  Future<void> _press(BuildContext context) async {
+    await onPressed();
+    if (context.mounted) onClosed?.call();
+  }
 
   @override
   Widget build(BuildContext context) => text
       ? OutlinedButton(
           key: const ValueKey('live.player.version'),
-          onPressed: onPressed,
+          onPressed: () => _press(context),
           child: const Text('Version'),
         )
       : IconButton(
           key: const ValueKey('live.player.version'),
           tooltip: 'Version',
           icon: const Icon(Icons.high_quality),
-          onPressed: onPressed,
+          onPressed: () => _press(context),
         );
 }

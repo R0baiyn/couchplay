@@ -157,13 +157,6 @@ class _LiveControlsState extends State<LiveControls> {
     child: LiveBanner(channel: channel, version: widget.version),
   );
 
-  /// Les barres ont pu se masquer sous la fenêtre, qui rend le focus au
-  /// bouton.
-  Future<void> _chooseVersion() async {
-    await widget.onVersion?.call();
-    if (mounted) _bars.show();
-  }
-
   void _onDoubleTapDown(TapDownDetails details) {
     if (details.kind == PointerDeviceKind.mouse && widget.fullscreen != null) {
       widget.onToggleFullscreen();
@@ -279,8 +272,8 @@ class _LiveControlsState extends State<LiveControls> {
           if (!widget.television)
             VolumeButton(player: widget.player, onChanged: _bars.show),
           const Spacer(),
-          if (widget.onVersion != null)
-            VersionButton(onPressed: _chooseVersion),
+          if (widget.onVersion case final choose?)
+            VersionButton(onPressed: choose, onClosed: _bars.show),
           TracksMenu(player: widget.player, onOpened: _bars.show),
           IconButton(
             key: const ValueKey('live.player.fill'),
