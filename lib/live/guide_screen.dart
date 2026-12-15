@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../accounts/app_settings.dart';
 import '../server/models.dart';
 import '../television.dart';
 import 'channel.dart';
@@ -8,6 +9,7 @@ import 'guide_cell_view.dart';
 import 'guide_detail_dialog.dart';
 import 'guide_grid_view.dart';
 import 'guide_layout.dart';
+import 'guide_scaffold.dart';
 import 'guide_scroll.dart';
 import 'live_player_screen.dart';
 import 'live_providers.dart';
@@ -17,11 +19,12 @@ Future<void> openGuide(BuildContext context, Category category) => Navigator.of(
   context,
 ).push(MaterialPageRoute(builder: (_) => GuideScreen(category: category)));
 
-/// Grille des programmes d'une catégorie, ouverte sur « maintenant ».
+/// Guide d'une catégorie, dans la présentation choisie (`guideColumns`) : en
+/// colonnes (`GuideColumnsView`), ou la grille, ouverte sur « maintenant ».
 ///
-/// À la télécommande, ← → passent au programme voisin de la même chaîne,
-/// ↑ ↓ à la chaîne voisine en gardant l'heure ([_anchor]) ; la grille défile
-/// pour suivre. Le focus est tenu par la ligne et la case, pas par un nœud :
+/// Dans la grille, à la télécommande, ← → passent au programme voisin de la
+/// même chaîne, ↑ ↓ à la chaîne voisine en gardant l'heure ([_anchor]) ; la
+/// grille défile pour suivre. Le focus est tenu par la ligne et la case, pas par un nœud :
 /// la case visée peut ne pas être construite encore.
 class GuideScreen extends ConsumerStatefulWidget {
   const GuideScreen({super.key, required this.category});
@@ -237,50 +240,44 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => GuideScaffold(
+    category: widget.category,
+    onGridNow: _goNow,
+    grid: ref.watch(appSettingsProvider.select((s) => s.guideColumns))
+        ? null
+        : _grid(),
+  );
+
+  Widget _grid() {
     ref.listen(guideLayoutProvider(_categoryId), _layoutChanged);
     final layout = ref.watch(guideLayoutProvider(_categoryId));
     final channels =
         ref.watch(liveChannelsProvider(_categoryId)).value ?? const <Channel>[];
-    return Scaffold(
-      key: const ValueKey('live.guide'),
-      appBar: AppBar(
-        title: Text('Guide · ${widget.category.name}'),
-        actions: [
-          TextButton.icon(
-            key: const ValueKey('live.guide.now'),
-            onPressed: _goNow,
-            icon: const Icon(Icons.schedule),
-            label: const Text('Maintenant'),
-          ),
-        ],
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) => Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: _onKey,
-          child: GuideGrid(
-            layout: layout,
-            channels: channels,
-            vertical: _vertical,
-            horizontal: _horizontal,
-            compact: constraints.maxWidth < railMinWidth,
-            cell: (row, slot) => GuideCell.at(
-              layout,
-              channels[row],
-              (row, slot),
-              nodes: _nodes,
-              onFocused: () {
-                if ((row, slot) == (_row, _slot)) return;
-                // Focus venu d'ailleurs (toucher, Tab) : son heure.
-                _row = row;
-                _slot = slot;
-                _anchor = layout.anchorOf(row, slot, _horizontal.offset);
-              },
-              onOpen: ({detail = false}) =>
-                  _open(row, slot, channels, detail: detail),
-            ),
+    return LayoutBuilder(
+      builder: (context, constraints) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onKey,
+        child: GuideGrid(
+          layout: layout,
+          channels: channels,
+          vertical: _vertical,
+          horizontal: _horizontal,
+          compact: constraints.maxWidth < railMinWidth,
+          cell: (row, slot) => GuideCell.at(
+            layout,
+            channels[row],
+            (row, slot),
+            nodes: _nodes,
+            onFocused: () {
+              if ((row, slot) == (_row, _slot)) return;
+              // Focus venu d'ailleurs (toucher, Tab) : son heure.
+              _row = row;
+              _slot = slot;
+              _anchor = layout.anchorOf(row, slot, _horizontal.offset);
+            },
+            onOpen: ({detail = false}) =>
+                _open(row, slot, channels, detail: detail),
           ),
         ),
       ),

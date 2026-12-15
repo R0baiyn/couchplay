@@ -203,7 +203,7 @@ class _ChannelColumn extends StatelessWidget {
                   left: 0,
                   right: 0,
                   height: GuideLayout.rowHeight,
-                  child: _ChannelLabel(
+                  child: GuideChannelLabel(
                     key: ValueKey('live.guide.channel.${channels[row].id}'),
                     channel: channels[row],
                     compact: compact,
@@ -217,11 +217,12 @@ class _ChannelColumn extends StatelessWidget {
   );
 }
 
-class _ChannelLabel extends StatelessWidget {
-  const _ChannelLabel({
+/// Logo et nom d'une chaîne du guide, ⟲ si elle a une archive.
+class GuideChannelLabel extends StatelessWidget {
+  const GuideChannelLabel({
     super.key,
     required this.channel,
-    required this.compact,
+    this.compact = false,
   });
 
   final Channel channel;

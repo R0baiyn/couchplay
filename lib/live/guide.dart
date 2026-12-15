@@ -58,7 +58,7 @@ final class Guide {
   NowNext nowNext(String? channel, DateTime at) {
     final list = programmes[channel];
     if (list == null) return _nothing;
-    final i = _firstEndingAfter(list, at);
+    final i = firstEndingAfter(list, at);
     if (i == list.length) return _nothing;
     final programme = list[i];
     if (programme.start.isAfter(at)) return (current: null, next: programme);
@@ -69,7 +69,7 @@ final class Guide {
   List<Programme> between(String channel, DateTime from, DateTime to) {
     final list = programmes[channel];
     if (list == null) return const [];
-    final first = _firstEndingAfter(list, from);
+    final first = firstEndingAfter(list, from);
     var end = first;
     while (end < list.length && list[end].start.isBefore(to)) {
       end++;
@@ -82,7 +82,7 @@ final class Guide {
   DateTime? nextChange(DateTime at) {
     DateTime? soonest;
     for (final list in programmes.values) {
-      final i = _firstEndingAfter(list, at);
+      final i = firstEndingAfter(list, at);
       if (i == list.length) continue;
       final p = list[i];
       final change = p.start.isAfter(at) ? p.start : p.stop;
@@ -145,7 +145,7 @@ final class Guide {
 }
 
 /// Premier programme de [list] qui finit après [at] (recherche binaire).
-int _firstEndingAfter(List<Programme> list, DateTime at) {
+int firstEndingAfter(List<Programme> list, DateTime at) {
   var low = 0;
   var high = list.length;
   while (low < high) {

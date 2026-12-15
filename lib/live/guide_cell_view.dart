@@ -6,6 +6,7 @@ import '../library/library.dart';
 import '../library/library_store.dart';
 import '../remote_keys.dart';
 import 'channel.dart';
+import 'guide.dart';
 import 'guide_detail_dialog.dart';
 import 'guide_layout.dart';
 import 'live_providers.dart';
@@ -116,13 +117,13 @@ class _GuideCellState extends ConsumerState<GuideCell> {
     final channel = widget.channel;
     final programme = slot.programme;
     final when = ref.watch(
-      guideClockProvider.select((at) => _when(slot, channel, at)),
+      guideClockProvider.select((at) => airingState(programme, channel, at)),
     );
     final loading =
-        when == _When.empty &&
+        when == AiringState.empty &&
         widget.past &&
         ref.watch(guidePastProvider.select((ids) => ids.contains(channel.id)));
-    final progress = programme != null && when == _When.replay
+    final progress = programme != null && when == AiringState.replay
         ? ref.watch(
             libraryProvider.select(
               (l) =>
@@ -138,13 +139,13 @@ class _GuideCellState extends ConsumerState<GuideCell> {
       color: scheme.onSurface.withValues(alpha: alpha),
     );
     final muted = faint(0.7);
-    final greyed = when == _When.past;
+    final greyed = when == AiringState.past;
     return Padding(
       padding: const EdgeInsets.all(1),
       child: Material(
         color: switch (when) {
-          _When.empty || _When.past => scheme.surfaceContainerLow,
-          _When.onAir => scheme.primaryContainer,
+          AiringState.empty || AiringState.past => scheme.surfaceContainerLow,
+          AiringState.onAir => scheme.primaryContainer,
           _ => scheme.surfaceContainerHigh,
         },
         borderRadius: BorderRadius.circular(6),
@@ -173,9 +174,9 @@ class _GuideCellState extends ConsumerState<GuideCell> {
                     Text.rich(
                       TextSpan(
                         children: [
-                          if (when == _When.replay)
-                            _mark(Icons.replay, 'Replay'),
-                          if (watched) _mark(Icons.check_circle, 'Vu'),
+                          if (when == AiringState.replay)
+                            programmeMark(Icons.replay, 'Replay'),
+                          if (watched) programmeMark(Icons.check_circle, 'Vu'),
                           TextSpan(
                             text:
                                 programme?.title ??
@@ -186,8 +187,8 @@ class _GuideCellState extends ConsumerState<GuideCell> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: switch (when) {
-                        _When.empty => muted,
-                        _When.past => TextStyle(
+                        AiringState.empty => muted,
+                        AiringState.past => TextStyle(
                           color: scheme.onSurface.withValues(alpha: 0.45),
                         ),
                         _ => null,
@@ -223,8 +224,9 @@ class _GuideCellState extends ConsumerState<GuideCell> {
   }
 }
 
-/// Marque devant le titre (⟲, coche).
-WidgetSpan _mark(IconData icon, String label) => WidgetSpan(
+/// Marque devant le titre d'un programme (⟲, coche), dans la grille et dans
+/// les colonnes.
+WidgetSpan programmeMark(IconData icon, String label) => WidgetSpan(
   alignment: PlaceholderAlignment.middle,
   child: Padding(
     padding: const EdgeInsets.only(right: 4),
@@ -232,15 +234,14 @@ WidgetSpan _mark(IconData icon, String label) => WidgetSpan(
   ),
 );
 
-/// Ce qu'est une case à une heure donnée.
-enum _When { empty, past, replay, onAir, future }
+/// Ce qu'est un programme du guide à une heure donnée (`empty` : aucun).
+enum AiringState { empty, past, replay, onAir, future }
 
-_When _when(GuideSlot slot, Channel channel, DateTime at) {
-  final p = slot.programme;
-  if (p == null) return _When.empty;
-  if (slot.playsAt(at)) return _When.onAir;
-  if (p.start.isAfter(at)) return _When.future;
+AiringState airingState(Programme? p, Channel channel, DateTime at) {
+  if (p == null) return AiringState.empty;
+  if (p.start.isAfter(at)) return AiringState.future;
+  if (p.stop.isAfter(at)) return AiringState.onAir;
   return canOpenReplay(p, archiveDays: channel.archiveDays, now: at)
-      ? _When.replay
-      : _When.past;
+      ? AiringState.replay
+      : AiringState.past;
 }
