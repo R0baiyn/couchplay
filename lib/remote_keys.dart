@@ -47,11 +47,13 @@ class _RemoteKeysState extends State<RemoteKeys> {
   }
 
   /// Focus parti (le menu a ouvert un dialogue) : la fin du maintien ira
-  /// ailleurs, le prochain appui ici est un nouveau.
+  /// ailleurs, le prochain appui ici est un nouveau. Focus arrivé pendant
+  /// qu'OK est enfoncé (le guide en colonnes mène d'une carte à son
+  /// en-tête) : la fin de ce maintien n'ouvre rien ici.
   void _onFocusChange(bool focused) {
-    if (focused) return;
     _release?.cancel();
-    _pressed = _held = false;
+    _pressed = false;
+    _held = focused && HardwareKeyboard.instance.logicalKeysPressed.any(_isOk);
   }
 
   static bool _isOk(LogicalKeyboardKey key) =>
