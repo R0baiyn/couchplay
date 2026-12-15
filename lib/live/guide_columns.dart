@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'channel.dart';
@@ -113,6 +115,24 @@ double revealBand(double offset, double extent, double start, double end) {
   if (start < offset) return start;
   if (end > offset + extent) return end - extent;
   return offset;
+}
+
+/// Décalage horizontal quand la vue et ses colonnes changent de taille : la
+/// colonne [held] reste en vue si elle y était, sinon la première visible le
+/// reste.
+double resizedOffset(
+  double offset, {
+  required ({double extent, double width}) from,
+  required ({double extent, double width}) to,
+  required int held,
+  required int columns,
+}) {
+  final before = held * from.width;
+  final inView = before + from.width > offset && before < offset + from.extent;
+  final first = offset / from.width * to.width;
+  final left = held * to.width;
+  return (inView ? revealBand(first, to.extent, left, left + to.width) : first)
+      .clamp(0.0, max(0.0, columns * to.width - to.extent));
 }
 
 /// Colonnes des chaînes d'une catégorie ; refaites quand le guide, les

@@ -694,6 +694,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('téléphone : l’écran tourne pendant l’ouverture du lecteur et à '
+      'sa fermeture, la chaîne regardée reste en vue', (tester) async {
+    await pump(tester, size: const Size(360, 740));
+    for (var i = 0; i < 25; i++) {
+      await press(tester, right);
+    }
+    await press(tester, LogicalKeyboardKey.contextMenu);
+    expectHeld(tester, header(ids[25]));
+    // Le paysage arrive pendant l’animation, le guide encore dessous ; le
+    // portrait, une fois le lecteur fermé.
+    await tester.sendKeyEvent(ok);
+    tester.view.physicalSize = const Size(740, 360);
+    await tester.pump();
+    await settle(tester);
+    expect(byKey('live.player'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(byKey('live.player'), findsNothing);
+    tester.view.physicalSize = const Size(360, 740);
+    await settle(tester);
+    expectHeld(tester, header(ids[25]));
+  });
+
+  testWidgets('tablette qui tourne : la colonne tenue reste en vue ; au doigt, '
+      'la première visible le reste', (tester) async {
+    await pump(tester, size: const Size(1280, 800));
+    for (var i = 0; i < 8; i++) {
+      await press(tester, right);
+    }
+    expectHeld(tester, card(ids[8], 0));
+    tester.view.physicalSize = const Size(800, 1280);
+    await settle(tester);
+    expectHeld(tester, card(ids[8], 0));
+
+    await tester.drag(byKey('live.columns'), const Offset(-2200, 0));
+    await settle(tester);
+    double left(String id) => tester.getRect(byKey(header(id))).left;
+    final first = ids.firstWhere(
+      (id) => byKey(header(id)).evaluate().isNotEmpty && left(id) > -220,
+    );
+    final part = left(first) / 220;
+    tester.view.physicalSize = const Size(400, 800);
+    await settle(tester);
+    expect(left(first) / 200, moreOrLessEquals(part, epsilon: 0.01));
+  });
+
   testWidgets('heure de début seule aujourd’hui, avec le jour sinon', (
     tester,
   ) async {

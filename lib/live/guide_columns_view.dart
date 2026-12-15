@@ -137,6 +137,26 @@ class GuideColumnsViewState extends ConsumerState<GuideColumnsView> {
     glide ? node.requestFocus() : _afterFrame(() => _focus(spot, top: top));
   }
 
+  /// Largeur des colonnes pour [available], qui change quand l'appareil
+  /// tourne, même sous le lecteur (en paysage). Replacées pendant la mise en
+  /// page : aucune image décalée, et la carte tenue garde le focus.
+  void _resize(double available, int columns) {
+    final before = _width;
+    _width = GuideColumnsView.widthIn(available);
+    if (!_horizontal.hasClients) return;
+    final h = _horizontal.position;
+    if (!h.haveDimensions || h.viewportDimension == available) return;
+    h.correctPixels(
+      resizedOffset(
+        h.pixels,
+        from: (extent: h.viewportDimension, width: before),
+        to: (extent: available, width: _width),
+        held: _column,
+        columns: columns,
+      ),
+    );
+  }
+
   void _scrollColumn({required bool top, required bool animate}) {
     final held = _held!;
     final index = _guide.indexOf(_column, held.start);
@@ -254,7 +274,7 @@ class GuideColumnsViewState extends ConsumerState<GuideColumnsView> {
     final guide = ref.watch(guideColumnsProvider(widget.categoryId));
     return LayoutBuilder(
       builder: (context, constraints) {
-        _width = GuideColumnsView.widthIn(constraints.maxWidth);
+        _resize(constraints.maxWidth, guide.channels.length);
         return Focus(
           canRequestFocus: false,
           skipTraversal: true,

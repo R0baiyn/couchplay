@@ -111,4 +111,27 @@ void main() {
     expect(revealBand(0, 300, 250, 350), 50);
     expect(revealBand(0, 300, -100, 0), -100);
   });
+
+  test('vue qui change de taille : la colonne tenue reste en vue, sinon la '
+      'première visible', () {
+    double resized(double offset, int held, {bool portrait = true}) {
+      const tall = (extent: 360.0, width: 180.0);
+      const wide = (extent: 780.0, width: 220.0);
+      return resizedOffset(
+        offset,
+        from: portrait ? wide : tall,
+        to: portrait ? tall : wide,
+        held: held,
+        columns: 200,
+      );
+    }
+
+    // Tenue au bord droit du paysage : au bord droit du portrait.
+    expect(resized(101 * 220 - 780, 100), 101 * 180 - 360);
+    // Hors de la vue : la première visible reste la première.
+    expect(resized(50 * 220, 100), 50 * 180);
+    expect(resized(50 * 180, 100, portrait: false), 50 * 220);
+    // Jamais au-delà de la dernière colonne.
+    expect(resized(198 * 180, 0, portrait: false), 200 * 220 - 780);
+  });
 }
