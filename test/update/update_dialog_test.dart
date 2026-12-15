@@ -208,6 +208,32 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
   });
 
+  testWidgets('échec sous un autre message : lui reste, le sien se ferme', (
+    tester,
+  ) async {
+    final (_, installer) = await open(tester, closingNotice: 'Va se fermer.');
+    final other = tester
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))
+        .showSnackBar(
+          const SnackBar(
+            content: Text('Autre message'),
+            duration: Duration(minutes: 5),
+          ),
+        );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('update.install')));
+    await waitFor(tester, () => installer.installs > 0);
+
+    installer.onFailed!();
+    await tester.pumpAndSettle();
+    expect(find.text('Autre message'), findsOneWidget);
+
+    other.close();
+    await tester.pumpAndSettle();
+    expect(find.text('Va se fermer.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('échec annoncé avant le message : jamais affiché', (
     tester,
   ) async {

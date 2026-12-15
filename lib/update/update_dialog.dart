@@ -139,6 +139,17 @@ Future<void> showUpdateDialog(
   // L'échec d'Android arrive avant ou après le message de fermeture.
   var failed = false;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? notice;
+  // `close` ferme le message en tête de file, quel qu'il soit : le nôtre ne
+  // se ferme qu'une fois affiché. Encore derrière un autre, il passera en
+  // coup de vent à son tour, la file de Flutter ne sachant pas l'en retirer.
+  var visible = false;
+  void closeNotice() {
+    final shown = notice;
+    if (!visible || shown == null) return;
+    notice = null;
+    shown.close();
+  }
+
   try {
     // Windows ferme l'app ici ; Android ouvre son installateur par-dessus,
     // ou installe et ferme l'app quelques secondes plus tard : redit.
@@ -146,7 +157,7 @@ Future<void> showUpdateDialog(
       update,
       onFailed: () {
         failed = true;
-        notice?.close();
+        closeNotice();
       },
     );
     navigator.pop();
@@ -154,7 +165,14 @@ Future<void> showUpdateDialog(
       // Tenu jusqu'à la fermeture : Android installe en ~25 s sur un
       // appareil lent (émulateur arm64 traduit, S096).
       final shown = notice = messenger.showSnackBar(
-        SnackBar(content: Text(closing), duration: const Duration(minutes: 1)),
+        SnackBar(
+          content: Text(closing),
+          duration: const Duration(minutes: 1),
+          onVisible: () {
+            visible = true;
+            if (failed) closeNotice();
+          },
+        ),
       );
       // Un message déjà parti ne se ferme plus : `close` lèverait.
       unawaited(shown.closed.then((_) => notice = null));
