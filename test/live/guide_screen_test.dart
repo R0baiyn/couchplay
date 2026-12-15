@@ -144,6 +144,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Chaîne à plusieurs versions, ouverte pour la première fois.
+  Future<void> choose(WidgetTester tester, String version) async {
+    await tester.tap(byKey('live.version.$version'));
+    await settle(tester);
+  }
+
   List<String> opened() => [
     for (final url in player.urls) url.split('/').last.split('.').first,
   ];
@@ -178,6 +184,7 @@ void main() {
     await pump(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await settle(tester);
+    await choose(tester, '9001');
 
     expect(byKey('live.player'), findsOneWidget);
     expect(opened(), ['9001']);
@@ -213,6 +220,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await settle(tester);
+    await choose(tester, '9002');
     expect(opened(), ['9002']);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
@@ -261,6 +269,7 @@ void main() {
     expect(opened(), isEmpty);
     await tester.tap(byKey('live.guide.watch'));
     await settle(tester);
+    await choose(tester, '9001');
     expect(opened(), ['9001']);
   });
 

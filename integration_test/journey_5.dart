@@ -49,9 +49,14 @@ void main() {
       findsNothing,
     );
 
-    // 2. La chaîne : l'image avance, aucune barre de temps (les barres sont
+    // 2. La chaîne, qui a deux versions : la fenêtre à la première ouverture,
+    // puis l'image avance, aucune barre de temps (les barres sont
     // construites même masquées).
     await tester.tap(byKey('live.channel.9001'));
+    await waitSettled(tester, byKey('live.version.9001'));
+    expect(byKey('live.version.9006'), findsOneWidget);
+    expect(requests(9001), 0, reason: 'ouverte avant le choix');
+    await tester.tap(byKey('live.version.9001'));
     await waitSettled(tester, byKey('live.player'));
     final player = app.container.read(playbackProvider).player;
     await _waitLive(tester, player, 9001);
@@ -71,7 +76,7 @@ void main() {
       matching: find.text(label),
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await waitFor(tester, banner('2 · Chaîne 2 HD'));
+    await waitFor(tester, banner('2 · Chaîne 2'));
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await waitFor(tester, banner('3 · Chaîne 3 HD'));
     await _waitLive(tester, player, 9003);
@@ -118,7 +123,7 @@ void main() {
     expect(byKey('live.channel.9002'), findsNothing);
 
     // 6. Guide : ouvert sur maintenant, OK sur le programme en cours → le
-    // lecteur de la chaîne, sans détail.
+    // lecteur de la chaîne, sans détail, et sans redemander la version.
     await tester.tap(byKey('live.categoryTile.104'));
     // La 9002 n'est ni favorite ni récente : la catégorie est bien là.
     await waitFor(tester, byKey('live.channel.9002'));
@@ -137,6 +142,7 @@ void main() {
     expect(held.slot.programme, isNotNull);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await waitSettled(tester, byKey('live.player'));
+    expect(byKey('live.version'), findsNothing);
     expect(byKey('live.guide.detail'), findsNothing);
     await _waitLive(tester, player, 9001);
     await _closePlayer(tester);
@@ -182,6 +188,8 @@ void main() {
     await tester.tap(byKey('shell.tabLive'));
     await waitFor(tester, byKey('live.channel.9001'));
     await tester.tap(byKey('live.channel.9001'));
+    await waitSettled(tester, byKey('live.version.9001'));
+    await tester.tap(byKey('live.version.9001'));
     await waitFor(tester, byKey('live.player.error'));
     // La phrase arrive avec la lecture de l'abonnement, après le message.
     await waitFor(tester, find.textContaining('un autre appareil'));

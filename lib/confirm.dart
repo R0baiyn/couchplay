@@ -9,10 +9,8 @@ import 'television.dart';
 /// [action] est choisie. Le focus va d'abord sur « Annuler » avec
 /// [focusCancel], sur [action] avec [focusAction].
 ///
-/// Ouverte pendant qu'OK ou Entrée est maintenu (maintien sur une tuile à la
-/// télécommande), la boîte ignore cette touche jusqu'à la fin du maintien (un
-/// relâchement que rien ne suit aussitôt, [heldKeyGap]) : les répétitions ne
-/// valident rien, seul un nouvel appui agit.
+/// L'appui sur OK ou Entrée qui l'a ouverte ne valide rien
+/// ([IgnoreHeldOk]).
 Future<bool> confirm(
   BuildContext context, {
   required String title,
@@ -23,7 +21,7 @@ Future<bool> confirm(
 }) async =>
     await showDialog<bool>(
       context: context,
-      builder: (context) => _IgnoreHeldOk(
+      builder: (context) => IgnoreHeldOk(
         child: AlertDialog(
           title: Text(title),
           content: Text(content),
@@ -46,16 +44,20 @@ Future<bool> confirm(
     ) ??
     false;
 
-class _IgnoreHeldOk extends StatefulWidget {
-  const _IgnoreHeldOk({required this.child});
+/// Contenu d'une boîte ouverte pendant qu'OK ou Entrée est maintenu (tuile à
+/// la télécommande), ou à son relâchement : cette touche y est ignorée jusqu'à
+/// la fin du maintien (un relâchement que rien ne suit aussitôt,
+/// [heldKeyGap]). Ses répétitions ne valident rien, seul un nouvel appui agit.
+class IgnoreHeldOk extends StatefulWidget {
+  const IgnoreHeldOk({super.key, required this.child});
 
   final Widget child;
 
   @override
-  State<_IgnoreHeldOk> createState() => _IgnoreHeldOkState();
+  State<IgnoreHeldOk> createState() => _IgnoreHeldOkState();
 }
 
-class _IgnoreHeldOkState extends State<_IgnoreHeldOk> {
+class _IgnoreHeldOkState extends State<IgnoreHeldOk> {
   static bool _isOk(LogicalKeyboardKey key) =>
       key == LogicalKeyboardKey.select ||
       key == LogicalKeyboardKey.enter ||
@@ -65,7 +67,8 @@ class _IgnoreHeldOkState extends State<_IgnoreHeldOk> {
   /// aussitôt son relâchement.
   var _held = false;
 
-  /// Court après chaque relâchement avalé.
+  /// Court après chaque relâchement avalé, et après l'ouverture : la touche
+  /// vient peut-être d'être relâchée.
   Timer? _release;
 
   @override
@@ -74,6 +77,7 @@ class _IgnoreHeldOkState extends State<_IgnoreHeldOk> {
     // Lu à l'ouverture : au premier évènement reçu, la touche peut déjà être
     // relâchée.
     _held = HardwareKeyboard.instance.logicalKeysPressed.any(_isOk);
+    if (!_held) _release = Timer(heldKeyGap, () {});
   }
 
   @override

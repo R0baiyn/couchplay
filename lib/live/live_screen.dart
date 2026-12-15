@@ -100,7 +100,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     setState(() => _watched = null);
     final last = _selectedId == replayCategory.id
         ? await openReplay(context, channel)
-        : await openLivePlayer(context, channel, channels);
+        : await openLivePlayer(context, ref, channel, channels);
     if (last != null && mounted) setState(() => _watched = last.id);
   }
 

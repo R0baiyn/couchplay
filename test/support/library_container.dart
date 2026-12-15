@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// écrire sa bibliothèque, sans serveur.
 Future<ProviderContainer> libraryContainer(
   WidgetTester tester, {
+  String host = 'http://example.com',
   List<Override> overrides = const [],
 }) async {
   final root = Directory.systemTemp.createTempSync('couchplay_library_');
@@ -27,10 +28,10 @@ Future<ProviderContainer> libraryContainer(
     final store = await AccountStore.open();
     await store.save(
       const AccountsState().withAccount(
-        const Account(
+        Account(
           id: 'a',
           name: 'a',
-          host: 'http://example.com',
+          host: host,
           username: 'u',
           password: 'p',
           userAgent: defaultUserAgent,

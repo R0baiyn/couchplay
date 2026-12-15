@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../library/library_store.dart';
 import '../orientation.dart';
 import '../player/audio_focus.dart';
 import '../player/mobile_fullscreen.dart';
@@ -17,6 +18,8 @@ import '../server/status_views.dart';
 import '../television.dart';
 import 'channel.dart';
 import 'channel_favorite.dart';
+import 'channel_groups.dart';
+import 'channel_version_dialog.dart';
 import 'live_banner.dart';
 import 'live_controls.dart';
 import 'live_tuner.dart';
@@ -54,6 +57,10 @@ class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
   /// Ticket de notre dernière ouverture : l'arrêt de cet écran ne coupe que
   /// notre flux.
   int? _ticket;
+
+  /// Dernière version dont le flux a été demandé : au zapping, la chaîne
+  /// suivante prend la même qualité.
+  Channel? _version;
   var _fill = false;
   var _fullscreen = false;
 
@@ -84,11 +91,35 @@ class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
     _tuner.start();
   }
 
+  /// Version à ouvrir de [channel]. Lue à chaque fois, sans rien enregistrer.
+  Channel _versionOf(Channel channel) =>
+      versionToPlay(channel, ref.read(libraryProvider), previous: _version);
+
+  /// Bouton « Version », sur la chaîne affichée : une autre version est
+  /// gardée, puis la chaîne rouverte (le flux d'avant fermé d'abord).
+  Future<void> _chooseVersion() async {
+    final channel = _tuner.channel;
+    final id = await showVersionDialog(
+      context,
+      channel,
+      current: _versionOf(channel),
+      playing: !_tuner.previewing,
+    );
+    if (id == null || !mounted || id == _versionOf(channel).id) return;
+    unawaited(
+      ref
+          .read(libraryProvider.notifier)
+          .chooseChannelVersion(id, channel.versionIds),
+    );
+    _tuner.retry();
+  }
+
   Future<void> _open(Channel channel, bool Function() current) async {
+    final version = _versionOf(channel);
     final request = await streamRequest(
       ref,
       title: channel.name,
-      uri: (client) => client.liveStreamUri(channel.id),
+      uri: (client) => client.liveStreamUri(version.id),
     );
     // La résolution de l'adresse peut durer plus que l'attente du zapping :
     // une chaîne quittée entre-temps n'ouvre plus rien.
@@ -97,6 +128,7 @@ class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
       _exit();
       throw const PlaybackAbandoned();
     }
+    _version = version;
     await _holds.open(_playback, request, opened: (ticket) => _ticket = ticket);
   }
 
@@ -149,6 +181,12 @@ class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
         listenable: _tuner,
         builder: (context, _) {
           final error = _tuner.error;
+          final channel = _tuner.channel;
+          final several = channel.versions.length > 1;
+          // Pendant l'aperçu, la chaîne affichée ne joue pas encore.
+          final version = several && !_tuner.previewing
+              ? versionLabels(channel)[_versionOf(channel).id]
+              : null;
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -173,9 +211,16 @@ class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
                     style: const TextStyle(color: Colors.white),
                     child: ErrorView(
                       key: const ValueKey('live.player.error'),
-                      message: '${channelLabel(_tuner.channel)}\n\n$error',
+                      message:
+                          '${channelLabel(channel, version: version)}'
+                          '\n\n$error',
                       onRetry: _tuner.retry,
                       onExit: _exit,
+                      // Sinon, une version choisie que le serveur refuse ne
+                      // pourrait plus être changée.
+                      action: several
+                          ? VersionButton(onPressed: _chooseVersion, text: true)
+                          : null,
                     ),
                   ),
                 )
@@ -184,6 +229,8 @@ class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
                   tuner: _tuner,
                   player: _playback.player,
                   television: television,
+                  version: version,
+                  onVersion: several ? _chooseVersion : null,
                   fill: _fill,
                   onToggleFill: () => setState(() => _fill = !_fill),
                   fullscreen: _mobile ? null : _fullscreen,
@@ -218,13 +265,29 @@ class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
 }
 
 /// Ouvre le lecteur du direct sur [channel], zapping dans [channels] ; rend
-/// la dernière chaîne affichée.
+/// la dernière chaîne affichée. Une chaîne à plusieurs versions, sans choix
+/// gardé, demande d'abord laquelle (D-131) ; fermée sans choisir, rien ne
+/// s'ouvre (`null`).
 Future<Channel?> openLivePlayer(
   BuildContext context,
+  WidgetRef ref,
   Channel channel,
   List<Channel> channels,
-) => Navigator.of(context).push<Channel>(
-  MaterialPageRoute(
-    builder: (_) => LivePlayerScreen(channel: channel, channels: channels),
-  ),
-);
+) async {
+  final library = ref.read(libraryProvider);
+  final ids = channel.versionIds;
+  if (ids.length > 1 && library.chosenVersion(ids) == null) {
+    final id = await showVersionDialog(
+      context,
+      channel,
+      current: versionToPlay(channel, library),
+    );
+    if (id == null || !context.mounted) return null;
+    unawaited(ref.read(libraryProvider.notifier).chooseChannelVersion(id, ids));
+  }
+  return Navigator.of(context).push<Channel>(
+    MaterialPageRoute(
+      builder: (_) => LivePlayerScreen(channel: channel, channels: channels),
+    ),
+  );
+}

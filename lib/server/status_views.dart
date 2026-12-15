@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../format.dart';
 import 'server_client.dart';
 
-/// Message d'erreur, bouton « Réessayer » et, avec [onExit], « Retour ».
+/// Message d'erreur, bouton « Réessayer » et, avec [onExit], « Retour » ;
+/// entre les deux, [action].
 ///
 /// Seuls les messages du client serveur s'affichent : une autre erreur
 /// pourrait contenir une URL avec identifiants. [message], s'il est donné,
@@ -15,12 +16,14 @@ class ErrorView extends StatelessWidget {
     this.message,
     required this.onRetry,
     this.onExit,
+    this.action,
   });
 
   final Object? error;
   final String? message;
   final VoidCallback onRetry;
   final VoidCallback? onExit;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +61,7 @@ class ErrorView extends StatelessWidget {
                     onPressed: onExit,
                     child: const Text('Retour'),
                   ),
+                  ?action,
                   retry,
                 ],
               ),

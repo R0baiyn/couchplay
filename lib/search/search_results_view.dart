@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../catalog/catalog_screen.dart';
 import '../catalog/poster_grid.dart';
@@ -79,7 +80,7 @@ class _SearchFilterBarState extends State<SearchFilterBar> {
 /// en une seule liste qui défile ; les affiches et les rangées ne sont
 /// construites qu'à l'écran. Une chaîne ouvre le lecteur, zapping dans les
 /// chaînes trouvées.
-class SearchResults extends StatelessWidget {
+class SearchResults extends ConsumerWidget {
   const SearchResults({
     super.key,
     required this.sections,
@@ -94,7 +95,7 @@ class SearchResults extends StatelessWidget {
   final List<Channel> channels;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     void open(CatalogEntry entry) => openDetails(context, entry);
     Widget title(Key key, String title, int count) => SliverToBoxAdapter(
       child: Padding(
@@ -132,7 +133,7 @@ class SearchResults extends StatelessWidget {
               key: ObjectKey(channels[i]),
               channel: channels[i],
               guide: false,
-              onOpen: () => openLivePlayer(context, channels[i], channels),
+              onOpen: () => openLivePlayer(context, ref, channels[i], channels),
             ),
           ),
         ),

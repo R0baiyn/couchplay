@@ -302,6 +302,7 @@ void main() {
   testWidgets('toucher une chaîne l\'ouvre', (tester) async {
     await pump(tester);
     await tap(tester, 'live.channel.9002');
+    await tap(tester, 'live.version.9002');
     expect(byKey('live.player'), findsOneWidget);
     expect(opened(), ['9002']);
   });
@@ -311,6 +312,7 @@ void main() {
   ) async {
     await pump(tester);
     await tap(tester, 'live.channel.9001');
+    await tap(tester, 'live.version.9001');
     // Zapping dans la catégorie affichée : 9001 → 9003.
     for (var i = 0; i < 2; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -346,8 +348,33 @@ void main() {
     expect(focused(), first);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await settle(tester);
+    await tap(tester, 'live.version.$first');
     expect(byKey('live.player'), findsOneWidget);
     expect(opened(), [first]);
+  });
+
+  testWidgets('OK relâché puis renvoyé aussitôt (clavier qui répète) : la '
+      'fenêtre des versions s\'ouvre et reste ; un nouvel OK choisit', (
+    tester,
+  ) async {
+    await pump(tester);
+    for (var i = 0; focused() != '9001'; i++) {
+      if (i == 20) fail('chaîne jamais atteinte au clavier');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    for (var i = 0; i < 5; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump(const Duration(milliseconds: 33));
+    }
+    await settle(tester);
+    expect(byKey('live.version'), findsOneWidget);
+    expect(opened(), isEmpty);
+
+    await tester.pump(heldKeyGap);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await settle(tester);
+    expect(opened(), ['9001']);
   });
 
   testWidgets('erreur du serveur : « Réessayer » recharge', (tester) async {
@@ -472,6 +499,7 @@ void main() {
         lessThan(tester.getTopLeft(byKey('live.channel.777')).dy),
       );
       await tap(tester, 'live.channel.9001');
+      await tap(tester, 'live.version.9001');
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump(LiveTuner.zapDelay);
       await settle(tester);
@@ -525,6 +553,7 @@ void main() {
       // Regardée : en tête des récentes, une seule fois.
       await tap(tester, 'live.categoryTile.recent');
       await tap(tester, 'live.channel.9001');
+      await tap(tester, 'live.version.9001');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await settle(tester);
       expect(library(tester).recentChannels.map((c) => c.id), [
@@ -578,6 +607,7 @@ void main() {
         'du lecteur', (tester) async {
       await pump(tester);
       await tap(tester, 'live.channel.9001');
+      await tap(tester, 'live.version.9001');
       expect(library(tester).recentChannels.map((c) => c.id), ['9001']);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump(LiveTuner.zapDelay);
@@ -715,6 +745,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.sendKeyEvent(LogicalKeyboardKey.select);
         await settle(tester);
+        await tap(tester, 'live.version.$id');
         expect(opened(), [id]);
       });
     }
@@ -1006,6 +1037,7 @@ void main() {
 
       await tap(tester, 'live.categoryTile.104');
       await tap(tester, 'live.channel.9002');
+      await tap(tester, 'live.version.9002');
       expect(byKey('live.player'), findsOneWidget);
       expect(opened(), ['9002']);
     });

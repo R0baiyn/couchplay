@@ -6,18 +6,19 @@ import 'channel.dart';
 import 'live_providers.dart';
 import 'on_air_view.dart';
 
-/// Numéro et nom d'une chaîne, sur une ligne.
-String channelLabel(Channel channel) => switch (channel.number) {
-  final number? => '$number · ${channel.name}',
-  null => channel.name,
-};
+/// Numéro, nom d'une chaîne et [version] jouée, sur une ligne.
+String channelLabel(Channel channel, {String? version}) =>
+    [?channel.number, channel.name, ?version].join(' · ');
 
 /// Logo, numéro et nom de la chaîne, en bas à gauche ; dessous, le
 /// programme en cours et le suivant si le guide les connaît.
 class LiveBanner extends ConsumerWidget {
-  const LiveBanner({super.key, required this.channel});
+  const LiveBanner({super.key, required this.channel, this.version});
 
   final Channel channel;
+
+  /// Version jouée, si la chaîne en a plusieurs.
+  final String? version;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -56,7 +57,7 @@ class LiveBanner extends ConsumerWidget {
                   spacing: 4,
                   children: [
                     Text(
-                      channelLabel(channel),
+                      channelLabel(channel, version: version),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleLarge

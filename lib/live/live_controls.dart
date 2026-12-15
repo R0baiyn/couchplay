@@ -8,6 +8,7 @@ import '../player/player_buttons.dart';
 import '../player/player_tracks.dart';
 import 'channel.dart';
 import 'channel_favorite.dart';
+import 'channel_version_dialog.dart';
 import 'live_banner.dart';
 import 'live_tuner.dart';
 
@@ -33,6 +34,8 @@ class LiveControls extends StatefulWidget {
     required this.tuner,
     required this.player,
     required this.television,
+    this.version,
+    required this.onVersion,
     required this.fill,
     required this.onToggleFill,
     required this.fullscreen,
@@ -43,6 +46,12 @@ class LiveControls extends StatefulWidget {
   final LiveTuner tuner;
   final Player player;
   final bool television;
+
+  /// Version jouée, pour le bandeau.
+  final String? version;
+
+  /// Demande une autre version ; `null` : la chaîne affichée n'en a qu'une.
+  final Future<void> Function()? onVersion;
   final bool fill;
   final VoidCallback onToggleFill;
 
@@ -145,8 +154,15 @@ class _LiveControlsState extends State<LiveControls> {
     onTap: () {
       if (!_tuner.confirm()) _toggleBars();
     },
-    child: LiveBanner(channel: channel),
+    child: LiveBanner(channel: channel, version: widget.version),
   );
+
+  /// Les barres ont pu se masquer sous la fenêtre, qui rend le focus au
+  /// bouton.
+  Future<void> _chooseVersion() async {
+    await widget.onVersion?.call();
+    if (mounted) _bars.show();
+  }
 
   void _onDoubleTapDown(TapDownDetails details) {
     if (details.kind == PointerDeviceKind.mouse && widget.fullscreen != null) {
@@ -263,6 +279,8 @@ class _LiveControlsState extends State<LiveControls> {
           if (!widget.television)
             VolumeButton(player: widget.player, onChanged: _bars.show),
           const Spacer(),
+          if (widget.onVersion != null)
+            VersionButton(onPressed: _chooseVersion),
           TracksMenu(player: widget.player, onOpened: _bars.show),
           IconButton(
             key: const ValueKey('live.player.fill'),

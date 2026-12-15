@@ -143,12 +143,13 @@ void main() {
           guideNowProvider.overrideWithValue(() => _now),
         ],
         child: CouchPlayApp(
-          home: Builder(
-            builder: (context) => Scaffold(
+          home: Consumer(
+            builder: (context, ref, _) => Scaffold(
               body: TextButton(
                 key: const ValueKey('test.open'),
                 onPressed: () async => returned = await openLivePlayer(
                   context,
+                  ref,
                   _channels[1],
                   _channels,
                 ),

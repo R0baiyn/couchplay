@@ -224,7 +224,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
         return;
       }
     }
-    final last = await openLivePlayer(context, channel, channels);
+    final last = await openLivePlayer(context, ref, channel, channels);
     if (!mounted) return;
     // Retour du lecteur : la dernière chaîne regardée, à l'heure qu'il est,
     // cherchée dans la liste d'à présent (les récentes se réordonnent).
