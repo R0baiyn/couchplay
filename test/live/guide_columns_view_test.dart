@@ -10,6 +10,7 @@ import 'package:couchplay/accounts/server_session.dart';
 import 'package:couchplay/app.dart';
 import 'package:couchplay/catalog/catalog_repository.dart';
 import 'package:couchplay/downloads/downloads.dart';
+import 'package:couchplay/format.dart';
 import 'package:couchplay/library/library.dart';
 import 'package:couchplay/library/library_store.dart';
 import 'package:couchplay/live/guide.dart';
@@ -691,6 +692,25 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('heure de début seule aujourd’hui, avec le jour sinon', (
+    tester,
+  ) async {
+    guide = hourly(past: 30);
+    await pump(tester);
+    Finder text(int hours, String text) => find.descendant(
+      of: byKey(card('9001', hours)),
+      matching: find.text(text),
+    );
+    expect(text(0, formatClock(hour(0))), findsOneWidget);
+    for (var i = 0; i < 24; i++) {
+      await press(tester, up);
+    }
+    expect(
+      text(24, '${formatClock(hour(24))} · ${formatDay(hour(24))}'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('seules les colonnes et les cartes proches sont construites', (

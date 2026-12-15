@@ -67,7 +67,8 @@ class GuideColumnHeader extends StatelessWidget {
   }
 }
 
-/// Un programme d'une colonne : heure de début, titre, avancement s'il est
+/// Un programme d'une colonne : heure de début (et jour, hors
+/// d'aujourd'hui), titre, avancement s'il est
 /// en cours, mêmes marques que la grille (⟲, coche, petite barre d'un replay
 /// commencé, grisé sans replay). Sans programme : « Pas de programme ».
 /// Toutes les cartes ont la même taille ([heightOf]).
@@ -95,6 +96,16 @@ class GuideColumnCard extends ConsumerWidget {
     final state = ref.watch(
       guideClockProvider.select((at) => airingState(programme, channel, at)),
     );
+    // Sans axe des heures, une archive de plusieurs jours se lirait mal : le
+    // jour aussi, hors d'aujourd'hui.
+    final today =
+        programme == null ||
+        ref.watch(
+          guideClockProvider.select(
+            (at) =>
+                DateUtils.isSameDay(programme.start.toLocal(), at.toLocal()),
+          ),
+        );
     final loading =
         programme == null &&
         ref.watch(guidePastProvider.select((ids) => ids.contains(channel.id)));
@@ -131,8 +142,12 @@ class GuideColumnCard extends ConsumerWidget {
           children: [
             if (programme != null)
               Text(
-                formatClock(programme.start),
+                today
+                    ? formatClock(programme.start)
+                    : '${formatClock(programme.start)} · '
+                          '${formatDay(programme.start)}',
                 maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12,
                   color: greyed
