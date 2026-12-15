@@ -15,6 +15,7 @@ final class AppSettings {
     this.wifiOnly = true,
     this.deleteWatched = false,
     this.directVideo = false,
+    this.guideColumns = false,
   });
 
   /// Mode debug : le lecteur affiche les infos techniques du flux.
@@ -36,6 +37,10 @@ final class AppSettings {
   /// lecteur, donc au prochain lancement de l'app.
   final bool directVideo;
 
+  /// Guide présenté en colonnes (D-131) au lieu de la grille : la dernière
+  /// présentation choisie par le bouton du guide.
+  final bool guideColumns;
+
   factory AppSettings.fromJson(Object? json) {
     final map = asMap(json);
     return AppSettings(
@@ -43,6 +48,7 @@ final class AppSettings {
       wifiOnly: asBool(map['wifiOnly']) ?? true,
       deleteWatched: asBool(map['deleteWatched']) ?? false,
       directVideo: asBool(map['directVideo']) ?? false,
+      guideColumns: asBool(map['guideColumns']) ?? false,
     );
   }
 
@@ -51,6 +57,7 @@ final class AppSettings {
     'wifiOnly': wifiOnly,
     'deleteWatched': deleteWatched,
     'directVideo': directVideo,
+    'guideColumns': guideColumns,
   };
 
   AppSettings copyWith({
@@ -58,11 +65,13 @@ final class AppSettings {
     bool? wifiOnly,
     bool? deleteWatched,
     bool? directVideo,
+    bool? guideColumns,
   }) => AppSettings(
     debug: debug ?? this.debug,
     wifiOnly: wifiOnly ?? this.wifiOnly,
     deleteWatched: deleteWatched ?? this.deleteWatched,
     directVideo: directVideo ?? this.directVideo,
+    guideColumns: guideColumns ?? this.guideColumns,
   );
 }
 
@@ -101,6 +110,9 @@ final class AppSettingsNotifier extends Notifier<AppSettings> {
 
   Future<void> setDirectVideo(bool directVideo) =>
       _set(state.copyWith(directVideo: directVideo));
+
+  Future<void> setGuideColumns(bool guideColumns) =>
+      _set(state.copyWith(guideColumns: guideColumns));
 
   Future<void> _set(AppSettings settings) {
     state = settings;

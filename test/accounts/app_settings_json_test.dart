@@ -31,12 +31,13 @@ void main() {
     test(
       'toutes les combinaisons : relues, puis réencodées à l\'identique',
       () {
-        for (var bits = 0; bits < 16; bits++) {
+        for (var bits = 0; bits < 32; bits++) {
           final settings = AppSettings(
             debug: bits & 1 != 0,
             wifiOnly: bits & 2 != 0,
             deleteWatched: bits & 4 != 0,
             directVideo: bits & 8 != 0,
+            guideColumns: bits & 16 != 0,
           );
           final first = encode(settings);
           expect(encode(AppSettings.fromJson(jsonDecode(first))), first);
@@ -55,11 +56,12 @@ void main() {
         final notifier = c.read(appSettingsProvider.notifier);
         for (var i = 0; i < 200; i++) {
           final value = gen.chance();
-          await switch (gen.between(0, 3)) {
+          await switch (gen.between(0, 4)) {
             0 => notifier.setDebug(value),
             1 => notifier.setWifiOnly(value),
             2 => notifier.setDeleteWatched(value),
-            _ => notifier.setDirectVideo(value),
+            3 => notifier.setDirectVideo(value),
+            _ => notifier.setGuideColumns(value),
           };
           expect(encode(read()), encode(c.read(appSettingsProvider)));
         }
@@ -72,6 +74,13 @@ void main() {
     expect(read().directVideo, isFalse);
     file.writeAsStringSync(jsonEncode({'directVideo': true}));
     expect(read().directVideo, isTrue);
+  });
+
+  test("guide en colonnes absent (fichier d'avant) : la grille", () {
+    file.writeAsStringSync(jsonEncode({'debug': true, 'wifiOnly': false}));
+    expect(read().guideColumns, isFalse);
+    file.writeAsStringSync(jsonEncode({'guideColumns': true}));
+    expect(read().guideColumns, isTrue);
   });
 
   group('fichier abîmé', () {
