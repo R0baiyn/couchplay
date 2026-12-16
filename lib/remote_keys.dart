@@ -48,8 +48,8 @@ class _RemoteKeysState extends State<RemoteKeys> {
 
   /// Focus parti (le menu a ouvert un dialogue) : la fin du maintien ira
   /// ailleurs, le prochain appui ici est un nouveau. Focus arrivé pendant
-  /// qu'OK est enfoncé (le guide en colonnes mène d'une carte à son
-  /// en-tête) : la fin de ce maintien n'ouvre rien ici.
+  /// qu'OK est enfoncé (il vient de fermer un dialogue) : la fin de ce
+  /// maintien n'ouvre rien ici.
   void _onFocusChange(bool focused) {
     _release?.cancel();
     _pressed = false;

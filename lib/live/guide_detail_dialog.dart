@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../catalog/player_launch.dart';
+import '../confirm.dart';
 import '../format.dart';
 import 'channel.dart';
 import 'guide.dart';
@@ -22,6 +23,7 @@ enum ProgrammeAction {
 /// ou Retour). Passé ouvrable en replay : « Regarder le replay » ; en cours
 /// sur une chaîne à archive : « Regarder en direct » et « Reprendre au
 /// début » ; sinon (passé sans replay, à venir) : « Regarder la chaîne ».
+/// L'OK maintenu qui l'a ouvert n'y choisit rien ([IgnoreHeldOk]).
 Future<ProgrammeAction?> showProgrammeDetail(
   BuildContext context,
   Channel channel,
@@ -44,43 +46,48 @@ Future<ProgrammeAction?> showProgrammeDetail(
             onPressed: () => Navigator.pop(context, action),
             child: Text(text),
           );
-      return AlertDialog(
-        key: const ValueKey('live.guide.detail'),
-        title: Text(programme.title),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 12,
-            children: [
-              Text(
-                '${channel.name} · ${formatDate(programme.start)} · '
-                '${programmeHours(programme)}',
-              ),
-              if (programme.description case final text?) Text(text),
-            ],
+      return IgnoreHeldOk(
+        child: AlertDialog(
+          key: const ValueKey('live.guide.detail'),
+          title: Text(programme.title),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                Text(
+                  '${channel.name} · ${formatDate(programme.start)} · '
+                  '${programmeHours(programme)}',
+                ),
+                if (programme.description case final text?) Text(text),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Fermer'),
+            ),
+            ...switch ((replay, onAir)) {
+              (true, false) => [
+                button('replay', 'Regarder le replay', ProgrammeAction.replay),
+              ],
+              (true, true) => [
+                TextButton(
+                  key: const ValueKey('live.guide.restart'),
+                  onPressed: () =>
+                      Navigator.pop(context, ProgrammeAction.replay),
+                  child: const Text('Reprendre au début'),
+                ),
+                button('live', 'Regarder en direct', ProgrammeAction.live),
+              ],
+              _ => [
+                button('watch', 'Regarder la chaîne', ProgrammeAction.live),
+              ],
+            },
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Fermer'),
-          ),
-          ...switch ((replay, onAir)) {
-            (true, false) => [
-              button('replay', 'Regarder le replay', ProgrammeAction.replay),
-            ],
-            (true, true) => [
-              TextButton(
-                key: const ValueKey('live.guide.restart'),
-                onPressed: () => Navigator.pop(context, ProgrammeAction.replay),
-                child: const Text('Reprendre au début'),
-              ),
-              button('live', 'Regarder en direct', ProgrammeAction.live),
-            ],
-            _ => [button('watch', 'Regarder la chaîne', ProgrammeAction.live)],
-          },
-        ],
       );
     },
   );
