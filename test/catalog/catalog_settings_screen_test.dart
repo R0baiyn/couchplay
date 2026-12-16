@@ -109,10 +109,8 @@ void main() {
     await settle(tester);
     expect(tester.widget<CheckboxListTile>(belgium).value, isFalse);
     await tester.tap(belgium);
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    await tester.pump();
+    // Attend aussi la fin de l'écriture du réglage.
+    await settle(tester);
     expect(tester.widget<CheckboxListTile>(belgium).value, isTrue);
     final saved = await tester.runAsync(
       () =>
@@ -183,10 +181,8 @@ void main() {
     final first = find.byKey(const ValueKey('catalog.categoryCheck.movies.0'));
     expect(tester.widget<CheckboxListTile>(first).value, isTrue);
     await tester.tap(first);
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    await tester.pump();
+    // Attend aussi la fin de l'écriture du réglage.
+    await settle(tester);
     expect(tester.widget<CheckboxListTile>(first).value, isFalse);
     expect(find.text('499 affichées sur 500'), findsOneWidget);
   });
