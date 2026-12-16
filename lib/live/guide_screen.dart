@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../accounts/app_settings.dart';
 import '../server/models.dart';
 import '../television.dart';
 import 'channel.dart';
@@ -14,28 +13,41 @@ import 'guide_scroll.dart';
 import 'live_player_screen.dart';
 import 'live_providers.dart';
 
-/// Ouvre la grille des programmes des chaînes de [category].
-Future<void> openGuide(BuildContext context, Category category) => Navigator.of(
-  context,
-).push(MaterialPageRoute(builder: (_) => GuideScreen(category: category)));
+/// Ouvre le guide des chaînes de [category], en grille ou en [columns].
+Future<void> openGuide(
+  BuildContext context,
+  Category category, {
+  required bool columns,
+}) => Navigator.of(context).push(
+  MaterialPageRoute(
+    builder: (_) => GuideScreen(category: category, columns: columns),
+  ),
+);
 
-/// Guide d'une catégorie, dans la présentation choisie (`guideColumns`) : en
-/// colonnes (`GuideColumnsView`), ou la grille, ouverte sur « maintenant ».
+/// Guide d'une catégorie, en colonnes (`GuideColumnsView`) ou en grille,
+/// ouvert sur « maintenant ».
 ///
 /// Dans la grille, à la télécommande, ← → passent au programme voisin de la
 /// même chaîne, ↑ ↓ à la chaîne voisine en gardant l'heure ([_anchor]) ; la
 /// grille défile pour suivre. Le focus est tenu par la ligne et la case, pas par un nœud :
 /// la case visée peut ne pas être construite encore.
 class GuideScreen extends ConsumerStatefulWidget {
-  const GuideScreen({super.key, required this.category});
+  const GuideScreen({super.key, required this.category, required this.columns});
 
   final Category category;
+
+  /// Présentation à l'ouverture : les colonnes, ou la grille.
+  final bool columns;
 
   @override
   ConsumerState<GuideScreen> createState() => _GuideScreenState();
 }
 
 class _GuideScreenState extends ConsumerState<GuideScreen> {
+  /// Présentation affichée : le bouton du guide la change pour cet écran
+  /// seulement (D-137).
+  late var _columns = widget.columns;
+
   final _vertical = ScrollController();
   final _horizontal = ScrollController();
 
@@ -60,6 +72,16 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _goNow();
+    });
+  }
+
+  /// L'autre présentation, ouverte sur maintenant (les colonnes s'y ouvrent
+  /// d'elles-mêmes).
+  void _changeLayout() {
+    setState(() => _columns = !_columns);
+    if (_columns) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _goNow();
     });
@@ -243,9 +265,8 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
   Widget build(BuildContext context) => GuideScaffold(
     category: widget.category,
     onGridNow: _goNow,
-    grid: ref.watch(appSettingsProvider.select((s) => s.guideColumns))
-        ? null
-        : _grid(),
+    onLayout: _changeLayout,
+    grid: _columns ? null : _grid(),
   );
 
   Widget _grid() {

@@ -27,6 +27,7 @@ import '../support/fake_downloads.dart';
 import '../support/fake_playback.dart';
 import '../support/fake_server.dart';
 import '../support/fixed_guide.dart';
+import '../support/open_guide.dart';
 import '../support/settle.dart';
 
 String _fixture(String name) =>
@@ -123,8 +124,7 @@ void main() {
     );
     await settle(tester);
     if (!open) return;
-    await tester.tap(find.byKey(const ValueKey('live.guide.open')));
-    await settle(tester);
+    await openGuideEntry(tester);
   }
 
   Finder byKey(String key) => find.byKey(ValueKey(key));
@@ -212,8 +212,7 @@ void main() {
     await settle(tester);
     await tester.tap(byKey('live.categoryTile.recent'));
     await settle(tester);
-    await tester.tap(byKey('live.guide.open'));
-    await settle(tester);
+    await openGuideEntry(tester);
     expect(focused(), cell('9001', -60));
     await press(tester, LogicalKeyboardKey.arrowDown);
     expect(focused(), cell('9002', -60));
@@ -450,20 +449,21 @@ void main() {
   });
 
   testWidgets('télécommande seule : ouvrir le guide, ↑ vers « Maintenant », '
-      'retour sur le bouton du guide', (tester) async {
+      'retour sur l’entrée du guide', (tester) async {
     await pump(tester, open: false);
     String? key() {
       final context = FocusManager.instance.primaryFocus?.context;
       final button = context?.findAncestorWidgetOfExactType<IconButton>();
       final text = context?.findAncestorWidgetOfExactType<TextButton>();
-      return switch (button?.key ?? text?.key) {
+      final tile = context?.findAncestorWidgetOfExactType<ListTile>();
+      return switch (button?.key ?? text?.key ?? tile?.key) {
         ValueKey<String>(:final value) => value,
         _ => null,
       };
     }
 
-    for (var i = 0; key() != 'live.guide.open'; i++) {
-      if (i == 30) fail('bouton du guide jamais atteint au clavier');
+    for (var i = 0; key() != 'live.categoryTile.guide'; i++) {
+      if (i == 30) fail('entrée du guide jamais atteint au clavier');
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
     }
@@ -479,7 +479,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
     expect(byKey('live.guide'), findsNothing);
-    expect(key(), 'live.guide.open');
+    expect(key(), 'live.categoryTile.guide');
   });
 
   testWidgets('300 chaînes × 3 jours : seules les cases en vue sont '

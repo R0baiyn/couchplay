@@ -10,12 +10,12 @@ import 'guide_column_card.dart';
 import 'guide_columns.dart';
 import 'live_providers.dart';
 
-/// Une chaîne du guide en colonnes : son en-tête, figé, puis ses programmes.
+/// Une chaîne du guide en colonnes : son en-tête, figé, puis ses programmes à
+/// partir de celui en cours.
 ///
-/// La liste est ancrée ([_anchor]) sur le programme en cours à la
-/// construction : le passé est une liste à part qui grandit vers le haut,
-/// donc un passé qui arrive ne déplace rien. L'ancre ne suit pas l'heure :
-/// au changement de programme, seule la mise en avant avance d'une carte.
+/// Le premier ([_first]) est choisi à la construction et ne suit pas
+/// l'heure : au changement de programme, seule la mise en avant avance d'une
+/// carte, la vue ne bouge pas.
 class GuideColumn extends ConsumerStatefulWidget {
   const GuideColumn({
     super.key,
@@ -37,49 +37,40 @@ class GuideColumn extends ConsumerStatefulWidget {
 }
 
 class GuideColumnState extends ConsumerState<GuideColumn> {
-  static const _now = ValueKey('en cours et à venir');
-
   final _scroll = ScrollController();
 
-  /// Début du programme en haut de la liste à venir ; `null` tant que le
-  /// guide ne dit rien de la chaîne.
-  DateTime? _anchor;
+  /// Indice du premier programme montré : la colonne peut être construite
+  /// bien après l'ouverture du guide.
+  late int _first;
   var _cardHeight = 0.0;
 
-  List<Programme> get _programmes => widget.programmes;
-
-  /// Nombre de programmes au-dessus de l'ancre.
-  int get _before => switch (_anchor) {
-    final at? => firstEndingAfter(_programmes, at),
-    null => 0,
-  };
+  int _current() => GuideColumns.currentIndex(
+    widget.programmes,
+    ref.read(guideNowProvider)(),
+  );
 
   @override
   void initState() {
     super.initState();
     widget.built[widget.channel.id] = this;
-    _setAnchor();
+    _first = _current();
   }
 
+  /// Guide relu : les programmes finis depuis s'en vont du haut, les autres
+  /// gardent leur place à l'écran. Un tout autre guide se montre d'en haut.
   @override
-  void didUpdateWidget(GuideColumn oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final list = _programmes;
-    // L'ancre a quitté le guide (relu un autre jour) : de nouveau l'heure
-    // qu'il est, en haut.
-    if (_anchor case final at? when !list.any((p) => p.start == at)) {
-      _setAnchor();
-      if (_scroll.hasClients) _scroll.jumpTo(0);
-    }
-    _anchor ?? _setAnchor();
-  }
-
-  void _setAnchor() {
-    final list = _programmes;
-    _anchor = list.isEmpty
-        ? null
-        : list[GuideColumns.currentIndex(list, ref.read(guideNowProvider)())]
-              .start;
+  void didUpdateWidget(GuideColumn old) {
+    super.didUpdateWidget(old);
+    if (identical(old.programmes, widget.programmes)) return;
+    final before = _first;
+    _first = _current();
+    if (!_scroll.hasClients) return;
+    final start = widget.programmes.elementAtOrNull(_first)?.start;
+    final index = old.programmes.indexWhere((p) => p.start == start);
+    final p = _scroll.position;
+    p.correctPixels(
+      index < 0 ? 0 : max(0, p.pixels - (index - before) * _cardHeight),
+    );
   }
 
   @override
@@ -91,75 +82,51 @@ class GuideColumnState extends ConsumerState<GuideColumn> {
     super.dispose();
   }
 
-  /// Le haut du passé connu est à moins d'un écran : il est temps de
-  /// demander la suite.
-  bool get nearTop {
-    if (!_scroll.hasClients) return false;
-    final p = _scroll.position;
-    return p.pixels + _before * _cardHeight < p.viewportDimension;
-  }
-
   /// Montre le programme d'indice [index], tout en haut avec [top], sinon en
   /// bougeant le moins possible.
   void show(int index, {required bool top, required bool animate}) {
     if (!_scroll.hasClients) return;
     final p = _scroll.position;
-    final start = (index - _before) * _cardHeight;
-    final to =
-        (top
-                ? start
-                : revealBand(
-                    p.pixels,
-                    p.viewportDimension,
-                    start,
-                    start + _cardHeight,
-                  ))
-            .clamp(p.minScrollExtent, p.maxScrollExtent)
-            .toDouble();
-    scrollTo(p, to, animate: animate);
+    final start = (index - _first) * _cardHeight;
+    final to = top
+        ? start
+        : revealBand(p.pixels, p.viewportDimension, start, start + _cardHeight);
+    scrollTo(
+      p,
+      to.clamp(p.minScrollExtent, p.maxScrollExtent),
+      animate: animate,
+    );
   }
-
-  Widget _card(Programme? programme) => GuideColumnCard(
-    key: ValueKey(
-      'live.columns.${widget.channel.id}.'
-      '${programme == null ? 'empty' : startSeconds(programme)}',
-    ),
-    channel: widget.channel,
-    programme: programme,
-    spots: widget.spots,
-  );
 
   @override
   Widget build(BuildContext context) {
     _cardHeight = GuideColumnCard.heightOf(context);
-    final list = _programmes;
-    final before = _before;
+    final id = widget.channel.id;
     return Column(
       children: [
         GuideColumnHeader(
-          key: ValueKey('live.columns.channel.${widget.channel.id}'),
+          key: ValueKey('live.columns.channel.$id'),
           channel: widget.channel,
           spots: widget.spots,
         ),
         Expanded(
-          child: CustomScrollView(
+          child: ListView.builder(
             controller: _scroll,
-            center: _now,
-            slivers: [
-              // Vers le haut : le premier est le plus proche de l'ancre.
-              SliverFixedExtentList.builder(
-                itemExtent: _cardHeight,
-                itemCount: before,
-                itemBuilder: (_, i) => _card(list[before - 1 - i]),
-              ),
-              SliverFixedExtentList.builder(
-                key: _now,
-                itemExtent: _cardHeight,
-                itemCount: max(1, list.length - before),
-                itemBuilder: (_, i) =>
-                    _card(list.isEmpty ? null : list[before + i]),
-              ),
-            ],
+            padding: EdgeInsets.zero,
+            itemExtent: _cardHeight,
+            itemCount: max(1, widget.programmes.length - _first),
+            itemBuilder: (_, i) {
+              final programme = widget.programmes.elementAtOrNull(_first + i);
+              return GuideColumnCard(
+                key: ValueKey(
+                  'live.columns.$id.'
+                  '${programme == null ? 'empty' : startSeconds(programme)}',
+                ),
+                channel: widget.channel,
+                programme: programme,
+                spots: widget.spots,
+              );
+            },
           ),
         ),
       ],

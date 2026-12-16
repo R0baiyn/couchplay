@@ -217,16 +217,19 @@ class _ChannelColumn extends StatelessWidget {
   );
 }
 
-/// Logo et nom d'une chaîne du guide, ⟲ si elle a une archive.
+/// Logo et nom d'une chaîne du guide, ⟲ si elle a une archive (sauf sans
+/// [archive] : les colonnes n'ont pas de passé).
 class GuideChannelLabel extends StatelessWidget {
   const GuideChannelLabel({
     super.key,
     required this.channel,
     this.compact = false,
+    this.archive = true,
   });
 
   final Channel channel;
   final bool compact;
+  final bool archive;
 
   @override
   Widget build(BuildContext context) {
@@ -258,7 +261,7 @@ class GuideChannelLabel extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (channel.archiveDays > 0) const ReplayMark(),
+                if (archive && channel.archiveDays > 0) const ReplayMark(),
               ],
             ),
     );

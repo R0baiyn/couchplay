@@ -11,15 +11,15 @@ import 'guide_columns.dart';
 import 'guide_detail_dialog.dart';
 import 'live_player_screen.dart';
 import 'live_providers.dart';
-import 'replay_providers.dart';
 
 /// Le guide en colonnes (D-131) : une colonne par chaîne, des cartes de même
 /// taille, chaque colonne ouverte sur son programme en cours.
 ///
-/// À la télécommande, ↑ ↓ passent au programme d'avant ou d'après, ↑ finit
-/// à l'en-tête de la chaîne puis à [above] ; ← → vont à la chaîne voisine,
-/// sur son programme en cours. Le focus est tenu par la place ([ColumnSpot]),
-/// pas par un nœud : la carte visée peut ne pas être construite encore.
+/// À la télécommande, ↑ ↓ passent au programme d'avant ou d'après ; depuis
+/// celui en cours, ↑ mène à l'en-tête de la chaîne puis à [above] ; ← → vont
+/// à la chaîne voisine, sur son programme en cours. Le focus est tenu par la
+/// place ([ColumnSpot]), pas par un nœud : la carte visée peut ne pas être
+/// construite encore.
 class GuideColumnsView extends ConsumerStatefulWidget {
   const GuideColumnsView({
     super.key,
@@ -45,11 +45,7 @@ class GuideColumnsView extends ConsumerStatefulWidget {
 class GuideColumnsViewState extends ConsumerState<GuideColumnsView> {
   final _horizontal = ScrollController();
   final _built = <String, GuideColumnState>{};
-  late final _spots = ColumnSpots(
-    onFocused: _hold,
-    onOpen: _open,
-    toHeader: (channel) => _show(headerSpot(channel)),
-  );
+  late final _spots = ColumnSpots(onFocused: _hold, onOpen: _open);
 
   /// Place tenue, et le rang de sa colonne (si la chaîne disparaît).
   ColumnSpot? _held;
@@ -64,10 +60,7 @@ class GuideColumnsViewState extends ConsumerState<GuideColumnsView> {
   @override
   void initState() {
     super.initState();
-    _afterFrame(() {
-      goNow();
-      _askPast();
-    });
+    _afterFrame(goNow);
   }
 
   @override
@@ -175,41 +168,14 @@ class GuideColumnsViewState extends ConsumerState<GuideColumnsView> {
     _afterFrame(() => _focus(spot, top: top, tries: tries - 1));
   }
 
-  /// Guide relu, chaînes changées ou passé arrivé : la place tenue garde le
-  /// focus si elle l'avait. Sinon rien ne bouge : au doigt, la vue peut être
-  /// loin d'elle.
-  void _changed(GuideColumns? before, GuideColumns after) {
-    final focused = _hasFocus;
-    // Le passé s'ajoute au-dessus, hors de la vue : rien à replacer.
-    final sameGuide =
-        before != null &&
-        identical(before.guide, after.guide) &&
-        identical(before.channels, after.channels);
+  /// Guide relu ou chaînes changées : la place tenue garde le focus si elle
+  /// l'avait. Sinon rien ne bouge : au doigt, la vue peut être loin d'elle.
+  void _changed(GuideColumns? _, GuideColumns _) {
+    if (!_hasFocus) return;
     _afterFrame(() {
-      _askPast();
       // Sous un autre écran, `restore` suivra son retour.
-      if (!focused || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
-      if (sameGuide && _hasFocus) return;
-      restore();
+      if (ModalRoute.of(context)?.isCurrent ?? true) restore();
     });
-  }
-
-  /// Demande le passé des colonnes en vue dont le haut approche, quand la
-  /// vue se pose (`GuidePast`).
-  void _askPast() {
-    if (!_horizontal.hasClients) return;
-    final guide = _guide;
-    final h = _horizontal.position;
-    final first = (h.pixels / _width + 0.01).floor();
-    final end = ((h.pixels + h.viewportDimension) / _width - 0.01).ceil();
-    ref.read(guidePastProvider.notifier).show([
-      for (final (i, channel) in guide.channels.indexed)
-        if (i >= first &&
-            i < end &&
-            (_built[channel.id]?.nearTop ?? false) &&
-            guide.missesPast(i))
-          channel,
-    ]);
   }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
@@ -220,6 +186,7 @@ class GuideColumnsViewState extends ConsumerState<GuideColumnsView> {
     if (held == null || !_hasFocus) return KeyEventResult.handled;
     final guide = _guide;
     final channel = guide.channels[_column];
+    final list = guide.programmes(_column);
     switch (direction) {
       case TraversalDirection.left || TraversalDirection.right:
         final to = _column + (direction == TraversalDirection.left ? -1 : 1);
@@ -229,15 +196,18 @@ class GuideColumnsViewState extends ConsumerState<GuideColumnsView> {
         widget.above.requestFocus();
       case TraversalDirection.down when held.header:
         _showCurrent(_column);
-      case TraversalDirection.up || TraversalDirection.down:
-        final step = direction == TraversalDirection.up ? -1 : 1;
-        final to = (guide.indexOf(_column, held.start) ?? 0) + step;
-        final list = guide.programmes(_column);
-        if (to < 0) {
+      case TraversalDirection.up:
+        // Rien au-dessus du programme en cours : ceux finis depuis
+        // l'ouverture ne se parcourent pas.
+        final above = (guide.indexOf(_column, held.start) ?? 0) - 1;
+        if (above < 0 || !list[above].stop.isAfter(_now())) {
           _show(headerSpot(channel));
-        } else if (to < list.length) {
-          _show(programmeSpot(channel, list[to]));
+        } else {
+          _show(programmeSpot(channel, list[above]));
         }
+      case TraversalDirection.down:
+        final below = (guide.indexOf(_column, held.start) ?? 0) + 1;
+        if (below < list.length) _show(programmeSpot(channel, list[below]));
     }
     return KeyEventResult.handled;
   }
@@ -268,8 +238,6 @@ class GuideColumnsViewState extends ConsumerState<GuideColumnsView> {
 
   @override
   Widget build(BuildContext context) {
-    // Vit avec la vue : ses demandes s'arrêtent quand elle se ferme.
-    ref.listen(guidePastProvider, (_, _) {});
     ref.listen(guideColumnsProvider(widget.categoryId), _changed);
     final guide = ref.watch(guideColumnsProvider(widget.categoryId));
     return LayoutBuilder(
@@ -283,24 +251,18 @@ class GuideColumnsViewState extends ConsumerState<GuideColumnsView> {
             // À la souris aussi, comme la grille.
             behavior: ScrollConfiguration.of(context)
                 .copyWith(dragDevices: PointerDeviceKind.values.toSet()),
-            child: NotificationListener<ScrollUpdateNotification>(
-              onNotification: (_) {
-                _askPast();
-                return false;
-              },
-              child: ListView.builder(
-                key: const ValueKey('live.columns'),
-                controller: _horizontal,
-                scrollDirection: Axis.horizontal,
-                itemExtent: _width,
-                itemCount: guide.channels.length,
-                itemBuilder: (_, i) => GuideColumn(
-                  key: ValueKey(guide.channels[i].id),
-                  channel: guide.channels[i],
-                  programmes: guide.programmes(i),
-                  spots: _spots,
-                  built: _built,
-                ),
+            child: ListView.builder(
+              key: const ValueKey('live.columns'),
+              controller: _horizontal,
+              scrollDirection: Axis.horizontal,
+              itemExtent: _width,
+              itemCount: guide.channels.length,
+              itemBuilder: (_, i) => GuideColumn(
+                key: ValueKey(guide.channels[i].id),
+                channel: guide.channels[i],
+                programmes: guide.programmes(i),
+                spots: _spots,
+                built: _built,
               ),
             ),
           ),

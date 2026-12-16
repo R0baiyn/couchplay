@@ -5,14 +5,11 @@ import 'dart:io';
 import 'package:couchplay/accounts/account.dart';
 import 'package:couchplay/accounts/account_files.dart';
 import 'package:couchplay/accounts/account_store.dart';
-import 'package:couchplay/accounts/app_settings.dart';
 import 'package:couchplay/accounts/server_session.dart';
 import 'package:couchplay/app.dart';
 import 'package:couchplay/catalog/catalog_repository.dart';
 import 'package:couchplay/downloads/downloads.dart';
 import 'package:couchplay/format.dart';
-import 'package:couchplay/library/library.dart';
-import 'package:couchplay/library/library_store.dart';
 import 'package:couchplay/live/guide.dart';
 import 'package:couchplay/live/guide_column_card.dart';
 import 'package:couchplay/live/live_providers.dart';
@@ -33,6 +30,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/fake_downloads.dart';
 import '../support/fake_playback.dart';
 import '../support/fake_server.dart';
+import '../support/open_guide.dart';
 import '../support/settle.dart';
 
 /// Guide que le test change en route.
@@ -112,7 +110,6 @@ void main() {
   late FakePlayer player;
   late List<String> asked;
   late List<String> shownIds;
-  late Completer<void>? gate;
   late DateTime now;
   late Guide guide;
 
@@ -120,7 +117,6 @@ void main() {
     root = Directory.systemTemp.createTempSync('couchplay_columns_');
     asked = [];
     shownIds = ids;
-    gate = null;
     now = DateTime.utc(2026, 11, 25, 20, 10);
     guide = hourly();
   });
@@ -137,7 +133,6 @@ void main() {
         return ResponseBody.fromString(streams(shownIds), 200);
       case 'get_simple_data_table':
         asked.add(options.uri.queryParameters['stream_id'] ?? '');
-        await gate?.future;
         return ResponseBody.fromString(table(), 200);
     }
     return ResponseBody.fromString('', 404);
@@ -173,8 +168,6 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     player = FakePlayer();
     Directory('${root.path}/accounts/compte').createSync(recursive: true);
-    final settings = File('${root.path}/settings.json')
-      ..writeAsStringSync(jsonEncode({'guideColumns': columns}));
     final store = await tester.runAsync(() async {
       final store = await AccountStore.open();
       await store.save(
@@ -194,7 +187,6 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appSettingsFileProvider.overrideWithValue(settings),
           accountStoreProvider.overrideWithValue(store!),
           accountFilesProvider.overrideWithValue(
             AccountFiles(Directory('${root.path}/accounts')),
@@ -224,8 +216,7 @@ void main() {
       ),
     );
     await settle(tester);
-    await tester.tap(byKey('live.guide.open'));
-    await settle(tester);
+    await openGuideEntry(tester, columns: columns);
   }
 
   Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
@@ -297,17 +288,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('↑ ↓ : le passé, puis l’en-tête, puis les boutons ; ↓ revient à '
-      'la même colonne, puis au programme en cours', (tester) async {
+  testWidgets('↑ depuis le programme en cours : l’en-tête, puis les boutons ; '
+      '↓ revient à la même colonne, puis au programme en cours', (
+    tester,
+  ) async {
     await pump(tester);
     await press(tester, right);
     await press(tester, right);
     await press(tester, down);
+    await press(tester, down);
+    expectHeld(tester, card('9003', -2));
+    await press(tester, up);
     expectHeld(tester, card('9003', -1));
-    for (var h = 0; h <= 5; h++) {
-      await press(tester, up);
-      expectHeld(tester, card('9003', h));
-    }
+    await press(tester, up);
+    expectHeld(tester, card('9003', 0));
     await press(tester, up);
     expectHeld(tester, header('9003'));
     await press(tester, up);
@@ -318,6 +312,88 @@ void main() {
     expectHeld(tester, header('9003'));
     await press(tester, down);
     expectHeld(tester, card('9003', 0));
+  });
+
+  testWidgets('sans passé : ni carte finie, ni ⟲, ni demande au serveur, même '
+      'pour une chaîne à archive', (tester) async {
+    guide = hourly(past: 1);
+    await pump(tester);
+    await rest(tester);
+    for (var i = 0; i < 6; i++) {
+      await press(tester, right);
+    }
+    await rest(tester);
+    expect(asked, isEmpty);
+    for (final id in ids.skip(3).take(4)) {
+      expect(byKey(card(id, 1)), findsNothing);
+    }
+    expect(
+      find.descendant(
+        of: byKey('live.guide'),
+        matching: find.byIcon(Icons.replay),
+      ),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tout est fini : « Pas de programme », OK ouvre la chaîne', (
+    tester,
+  ) async {
+    guide = hourly(future: 0);
+    await pump(tester);
+    expectHeld(tester, 'live.columns.9001.empty');
+    await tester.sendKeyEvent(ok);
+    await settle(tester);
+    expect(opened(), ['9001']);
+  });
+
+  testWidgets('guide resté ouvert : la carte du dessus est finie, ↑ va à '
+      'l’en-tête, ↓ au programme en cours', (tester) async {
+    await pump(tester);
+    await press(tester, down);
+    await press(tester, down);
+    now = now.add(const Duration(hours: 2));
+    await press(tester, up);
+    expectHeld(tester, header('9001'));
+    await press(tester, down);
+    expectHeld(tester, card('9001', -2));
+    // Tenue, puis finie elle aussi : ↑ ne remonte pas dans le passé.
+    now = now.add(const Duration(hours: 1));
+    await press(tester, up);
+    expectHeld(tester, header('9001'));
+  });
+
+  testWidgets('colonne construite bien après l’ouverture : elle commence au '
+      'programme en cours', (tester) async {
+    await pump(tester);
+    now = now.add(const Duration(hours: 10));
+    for (var i = 0; i < 12; i++) {
+      await press(tester, right);
+    }
+    // Deux programmes restants, moins qu'un écran : rien au-dessus.
+    expectHeld(tester, card(ids[12], -10));
+    expect(
+      tester.getRect(byKey(card(ids[12], -10))).top,
+      tester.getRect(byKey(header(ids[12]))).bottom,
+    );
+    expect(byKey(card(ids[12], -9)), findsNothing);
+  });
+
+  testWidgets('programme fini hors de la vue : revenir des boutons mène à '
+      'celui en cours', (tester) async {
+    await pump(tester);
+    await press(tester, up);
+    await press(tester, down);
+    expectHeld(tester, card('9001', 0));
+    await tester.drag(byKey('live.columns'), const Offset(-3000, 0));
+    await tester.pumpAndSettle();
+    expect(byKey(header('9001')), findsNothing);
+    now = now.add(const Duration(hours: 2));
+    Focus.of(tester.element(find.text('Maintenant'))).requestFocus();
+    await tester.pump();
+    await press(tester, down);
+    expectHeld(tester, card('9001', -2));
   });
 
   testWidgets('↓ jusqu’au dernier programme, puis rien', (tester) async {
@@ -333,10 +409,10 @@ void main() {
   testWidgets('← → : la chaîne voisine sur son programme en cours, même '
       'défilée ; depuis un en-tête, l’en-tête voisin', (tester) async {
     await pump(tester);
-    for (var i = 0; i < 3; i++) {
-      await press(tester, up);
+    for (var i = 0; i < 8; i++) {
+      await press(tester, down);
     }
-    expectHeld(tester, card('9001', 3));
+    expectHeld(tester, card('9001', -8));
     await press(tester, right);
     expectHeld(tester, card('9002', 0));
     await press(tester, left);
@@ -345,7 +421,7 @@ void main() {
     await press(tester, left);
     expectHeld(tester, card('9001', 0));
 
-    await press(tester, LogicalKeyboardKey.contextMenu);
+    await press(tester, up);
     for (final id in ids.skip(1).take(8)) {
       await press(tester, right);
       expectHeld(tester, header(id));
@@ -367,42 +443,53 @@ void main() {
     expectHeld(tester, card(ids[12], 0));
   });
 
-  testWidgets('Menu sur un programme : l’en-tête de sa chaîne', (tester) async {
-    await pump(tester);
-    for (var i = 0; i < 3; i++) {
-      await press(tester, up);
-    }
-    await press(tester, LogicalKeyboardKey.contextMenu);
-    expectHeld(tester, header('9001'));
-    expect(byKey('live.guide.detail'), findsNothing);
-  });
-
-  testWidgets('OK maintenu : l’en-tête, sans lancer la chaîne à la fin du '
-      'maintien ; un nouvel OK la lance', (tester) async {
+  testWidgets('Menu sur un programme : son détail, comme OK', (tester) async {
     await pump(tester);
     await press(tester, down);
-    await tester.sendKeyDownEvent(ok);
-    for (var i = 0; i < 4; i++) {
-      await tester.sendKeyRepeatEvent(ok);
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expectHeld(tester, header('9001'));
-    await tester.sendKeyUpEvent(ok);
-    // Un clavier qui répète par paires relâchement et appui.
-    for (var i = 0; i < 4; i++) {
-      await tester.pump(const Duration(milliseconds: 30));
-      await tester.sendKeyEvent(ok);
-    }
+    await press(tester, LogicalKeyboardKey.contextMenu);
+    expect(byKey('live.guide.detail'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
-    expect(byKey('live.player'), findsNothing);
+    expectHeld(tester, card('9001', -1));
+  });
+
+  testWidgets('OK maintenu sur un programme : son détail, une seule fois, et '
+      'la fin du maintien n’y choisit rien', (tester) async {
+    Future<void> hold() async {
+      await tester.sendKeyDownEvent(ok);
+      for (var i = 0; i < 8; i++) {
+        await tester.sendKeyRepeatEvent(ok);
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.sendKeyUpEvent(ok);
+      // Un clavier qui répète par paires relâchement et appui.
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.sendKeyEvent(ok);
+      }
+      await settle(tester);
+    }
+
+    await pump(tester);
+    await hold();
+    expect(byKey('live.guide.detail'), findsOneWidget);
+    expect(opened(), isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
     expect(byKey('live.guide.detail'), findsNothing);
-    expectHeld(tester, header('9001'));
+    expectHeld(tester, card('9001', 0));
+
+    // Fermé par un OK maintenu : la carte retrouvée ne se rouvre pas.
+    await press(tester, ok);
+    Focus.of(tester.element(find.text('Fermer'))).requestFocus();
+    await tester.pump(heldKeyGap * 2);
+    await hold();
+    expect(byKey('live.guide.detail'), findsNothing);
+    expectHeld(tester, card('9001', 0));
 
     await tester.pump(heldKeyGap * 2);
-    await tester.sendKeyEvent(ok);
-    await settle(tester);
-    expect(byKey('live.player'), findsOneWidget);
-    expect(opened(), ['9001']);
+    await press(tester, ok);
+    expect(byKey('live.guide.detail'), findsOneWidget);
   });
 
   testWidgets('OK sur le programme en cours : son détail ; au retour, la '
@@ -418,8 +505,9 @@ void main() {
     expectHeld(tester, card('9001', 0));
   });
 
-  testWidgets('au doigt : appui long comme un toucher, programme passé → son '
-      'replay, en-tête → le lecteur', (tester) async {
+  testWidgets('au doigt : appui long comme un toucher, en-tête → le lecteur', (
+    tester,
+  ) async {
     await pump(tester);
     await tester.longPress(byKey(card('9002', -1)));
     await settle(tester);
@@ -427,14 +515,6 @@ void main() {
     await tester.tap(find.text('Fermer'));
     await settle(tester);
     expectHeld(tester, card('9002', -1));
-
-    await tester.drag(byKey(card('9002', -1)), const Offset(0, 200));
-    await tester.pumpAndSettle();
-    await tester.tap(byKey(card('9002', 1)));
-    await settle(tester);
-    expect(byKey('live.guide.replay'), findsOneWidget);
-    await tester.tap(find.text('Fermer'));
-    await settle(tester);
 
     await tester.tap(byKey(header('9003')));
     await settle(tester);
@@ -445,7 +525,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await press(tester, LogicalKeyboardKey.contextMenu);
+    await press(tester, up);
     await tester.sendKeyEvent(ok);
     await settle(tester);
     expect(opened(), ['9001']);
@@ -480,89 +560,26 @@ void main() {
     );
   });
 
-  testWidgets('passé demandé seulement quand le haut approche, pour les '
-      'colonnes en vue, une fois la vue posée', (tester) async {
-    guide = hourly(past: 30);
+  testWidgets('au doigt, loin de la place tenue : un guide relu ne ramène pas '
+      'la vue, et une colonne défilée garde ses cartes en place', (
+    tester,
+  ) async {
     await pump(tester);
-    await rest(tester);
-    expect(asked, isEmpty, reason: 'le guide a déjà 30 h de passé');
-
-    guide = hourly(past: 1);
-    container(tester).invalidate(guideProvider);
-    await tester.pump();
-    // Colonnes traversées sans s'arrêter : rien pour elles.
-    for (var i = 0; i < 12; i++) {
-      await tester.sendKeyEvent(right);
-      await tester.pump(const Duration(milliseconds: 60));
-    }
-    expect(asked, isEmpty);
+    Focus.of(tester.element(find.text('Maintenant'))).requestFocus();
+    await tester.drag(byKey('live.columns'), const Offset(-800, 0));
     await tester.pumpAndSettle();
-    await rest(tester);
-    expect(asked, isNotEmpty);
-    expect(asked.toSet().length, asked.length);
-    expect(asked, isNot(contains('9001')));
-    expect(asked, isNot(contains('9003')));
-    expect(asked.length, lessThanOrEqualTo(5));
-  });
-
-  testWidgets('passé arrivé au-dessus : la carte tenue et sa place à l’écran '
-      'ne changent pas', (tester) async {
-    gate = Completer();
-    guide = hourly(past: 3);
-    await pump(tester);
-    await press(tester, up);
-    await press(tester, up);
-    await tester.pump(GuidePast.settle);
-    await tester.pump();
-    expectHeld(tester, card('9001', 2));
-    expect(asked, isNotEmpty);
-    final before = tester.getRect(byKey(card('9001', 2)));
-    final other = tester.getRect(byKey(card('9002', 0)));
-
-    gate!.complete();
-    await rest(tester);
-    expectHeld(tester, card('9001', 2));
-    expect(tester.getRect(byKey(card('9001', 2))), before);
-    expect(tester.getRect(byKey(card('9002', 0))), other);
-    // Il est bien là : ↑ remonte plus haut que le guide.
-    for (var h = 3; h <= 8; h++) {
-      await press(tester, up);
-      expectHeld(tester, card('9001', h));
-    }
-  });
-
-  testWidgets('premier programme pendant le chargement du passé : ↑ va à '
-      'l’en-tête, qui garde le focus à l’arrivée', (tester) async {
-    gate = Completer();
-    guide = hourly(past: 1);
-    await pump(tester);
-    await press(tester, up);
-    await tester.pump(GuidePast.settle);
-    await tester.pump();
-    expect(asked, isNotEmpty);
-    await press(tester, up);
-    expectHeld(tester, header('9001'));
-    gate!.complete();
-    await rest(tester);
-    expectHeld(tester, header('9001'));
-  });
-
-  testWidgets('au doigt, loin de la colonne tenue : le passé arrivé ne ramène '
-      'pas la vue', (tester) async {
-    gate = Completer();
-    guide = hourly(past: 1);
-    await pump(tester);
-    for (var i = 0; i < 4; i++) {
-      await tester.drag(byKey('live.columns'), const Offset(-800, 0));
-      await tester.pumpAndSettle();
-    }
-    expect(byKey(header('9001')), findsNothing);
-    final at = tester.getRect(byKey(header(ids[16])));
-    await tester.pump(GuidePast.settle);
-    gate!.complete();
-    await rest(tester);
-    expect(asked, isNotEmpty);
-    expect(tester.getRect(byKey(header(ids[16]))), at);
+    final held = ids[5];
+    await tester.drag(byKey(card(held, -1)), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final before = tester.getRect(byKey(card(held, -5)));
+    final other = tester.getRect(byKey(header(ids[6])));
+    // Deux programmes finis entre-temps ne sont plus dans la colonne.
+    now = now.add(const Duration(hours: 2));
+    guide = hourly(past: 0);
+    container(tester).invalidate(guideProvider);
+    await settle(tester);
+    expect(tester.getRect(byKey(header(ids[6]))), other);
+    expect(tester.getRect(byKey(card(held, -5))), before);
   });
 
   testWidgets('guide relu : le programme tenu garde le focus ; parti, celui '
@@ -613,8 +630,9 @@ void main() {
     expectHeld(tester, card(ids[5], 0));
   });
 
-  testWidgets('bouton de présentation : colonnes, puis grille, et le choix '
-      'est retenu à la réouverture', (tester) async {
+  testWidgets('bouton de présentation : il ne change que l’écran ouvert', (
+    tester,
+  ) async {
     await pump(tester, columns: false, size: const Size(1280, 800));
     expect(byKey('live.columns'), findsNothing);
     Finder label(String text) => find.descendant(
@@ -628,54 +646,20 @@ void main() {
     expect(label('Grille'), findsOneWidget);
     expectHeld(tester, card('9001', 0));
 
+    // Chaque entrée ouvre toujours la sienne.
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
-    expect(
-      jsonDecode(File('${root.path}/settings.json').readAsStringSync()),
-      containsPair('guideColumns', true),
-    );
-    await tester.tap(byKey('live.guide.open'));
+    await openGuideEntry(tester);
+    expect(byKey('live.guide.grid'), findsOneWidget);
+    expect(byKey('live.columns'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
+    await openGuideEntry(tester, columns: true);
     expectHeld(tester, card('9001', 0));
     await tester.tap(byKey('live.guide.layout'));
     await settle(tester);
     expect(byKey('live.columns'), findsNothing);
     expect(byKey('live.guide.nowLine'), findsOneWidget);
-  });
-
-  testWidgets('marques d’un replay vu, et programme passé sans archive', (
-    tester,
-  ) async {
-    await pump(tester);
-    await press(tester, up);
-    Finder mark(String id, IconData icon) =>
-        find.descendant(of: byKey(card(id, 1)), matching: find.byIcon(icon));
-    expect(mark('9001', Icons.replay), findsOneWidget);
-    expect(mark('9001', Icons.check_circle), findsNothing);
-    final library = container(tester).read(libraryProvider.notifier);
-    unawaited(
-      library.setWatched(
-        PlayItem.replay(
-          id: '9001',
-          name: 'Chaîne 9001',
-          replay: ReplaySlot(
-            programme: 'Émission',
-            start: hour(1),
-            length: const Duration(hours: 1),
-            serverOffset: Duration.zero,
-            until: day.add(const Duration(days: 3)),
-          ),
-        ),
-        watched: true,
-      ),
-    );
-    await settle(tester);
-    expect(mark('9001', Icons.check_circle), findsOneWidget);
-    await press(tester, right);
-    await press(tester, right);
-    await press(tester, up);
-    expectHeld(tester, card('9003', 1));
-    expect(mark('9003', Icons.replay), findsNothing);
   });
 
   testWidgets('téléphone en portrait, 360 dp : deux colonnes entières, rien '
@@ -700,7 +684,7 @@ void main() {
     for (var i = 0; i < 25; i++) {
       await press(tester, right);
     }
-    await press(tester, LogicalKeyboardKey.contextMenu);
+    await press(tester, up);
     expectHeld(tester, header(ids[25]));
     // Le paysage arrive pendant l’animation, le guide encore dessous ; le
     // portrait, une fois le lecteur fermé.
@@ -743,7 +727,7 @@ void main() {
   testWidgets('heure de début seule aujourd’hui, avec le jour sinon', (
     tester,
   ) async {
-    guide = hourly(past: 30);
+    guide = hourly(future: 30);
     await pump(tester);
     Finder text(int hours, String text) => find.descendant(
       of: byKey(card('9001', hours)),
@@ -751,10 +735,10 @@ void main() {
     );
     expect(text(0, formatClock(hour(0))), findsOneWidget);
     for (var i = 0; i < 24; i++) {
-      await press(tester, up);
+      await press(tester, down);
     }
     expect(
-      text(24, '${formatClock(hour(24))} · ${formatDay(hour(24))}'),
+      text(-24, '${formatClock(hour(-24))} · ${formatDay(hour(-24))}'),
       findsOneWidget,
     );
   });

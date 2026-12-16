@@ -145,11 +145,15 @@ final liveChannelsProvider = Provider.autoDispose
           .whenData((groups) => groups.channelsOf(categoryId) ?? const []);
     });
 
-/// Entrées « Guide », « Favorites », « Récentes » puis « Replay » en tête du
-/// choix de catégorie de l'onglet TV. Leurs id ne sont pas des nombres :
-/// aucune catégorie du serveur ne les prend. « Guide » n'est pas une
-/// catégorie : elle ouvre la grille de celle affichée (D-098).
-const guideCategory = Category(id: 'guide', name: 'Guide');
+/// Entrées des deux guides, « Favorites », « Récentes » puis « Replay » en
+/// tête du choix de catégorie de l'onglet TV. Leurs id ne sont pas des
+/// nombres : aucune catégorie du serveur ne les prend. Un guide n'est pas
+/// une catégorie : son entrée ouvre celui de la catégorie affichée (D-137).
+const guideGridCategory = Category(id: 'guide', name: 'Guide en grille');
+const guideColumnsCategory = Category(
+  id: 'guideColumns',
+  name: 'Guide en colonnes',
+);
 const favoritesCategory = Category(id: 'favorites', name: 'Favorites');
 const recentCategory = Category(id: 'recent', name: 'Récentes');
 const replayCategory = Category(id: 'replay', name: 'Replay');
@@ -219,9 +223,13 @@ Category? replacementCategory(
   return after[index.clamp(0, after.length - 1)];
 }
 
-/// Catégories de l'onglet TV : « Guide », puis « Favorites », « Récentes »
-/// et « Replay » s'il y en a, puis les visibles. Rien du tout sans catégorie
-/// à montrer (« Guide » seule n'aurait rien à montrer).
+/// Vrai pour l'entrée d'un des deux guides.
+bool isGuideEntry(String id) =>
+    id == guideGridCategory.id || id == guideColumnsCategory.id;
+
+/// Catégories de l'onglet TV : les deux guides, puis « Favorites »,
+/// « Récentes » et « Replay » s'il y en a, puis les visibles. Rien du tout
+/// sans catégorie à montrer (un guide seul n'aurait rien à montrer).
 final liveTabCategoriesProvider =
     Provider.autoDispose<AsyncValue<List<Category>>>((ref) {
       final hasFavorites = ref.watch(
@@ -239,7 +247,9 @@ final liveTabCategoriesProvider =
           if (hasReplay) replayCategory,
           ...visible,
         ];
-        return all.isEmpty ? all : [guideCategory, ...all];
+        return all.isEmpty
+            ? all
+            : [guideGridCategory, guideColumnsCategory, ...all];
       });
     });
 

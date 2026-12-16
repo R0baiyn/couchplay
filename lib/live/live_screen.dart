@@ -78,11 +78,12 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     });
   }
 
-  /// Catégorie choisie ; « Guide » ouvre la grille de celle affichée, sans
-  /// la changer (au retour, le focus revient sur l'entrée).
+  /// Catégorie choisie ; l'entrée d'un guide ouvre celui de la catégorie
+  /// affichée, sans la changer (au retour, le focus revient sur
+  /// l'entrée).
   void _select(String id, Category current) {
-    if (id == guideCategory.id) {
-      openGuide(context, current);
+    if (isGuideEntry(id)) {
+      openGuide(context, current, columns: id == guideColumnsCategory.id);
     } else {
       _focusFirst = false;
       setState(() => _selectedId = id);
@@ -90,8 +91,13 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   }
 
   /// Icône des entrées qui ne sont pas des catégories du serveur.
-  static Widget? _categoryIcon(String id) =>
-      id == guideCategory.id ? const Icon(Icons.view_timeline) : null;
+  static Widget? _categoryIcon(String id) => isGuideEntry(id)
+      ? Icon(
+          id == guideColumnsCategory.id
+              ? Icons.view_column
+              : Icons.view_timeline,
+        )
+      : null;
 
   /// Chaîne choisie (toucher, clic ou OK) : le lecteur, zapping dans la
   /// liste affichée ; dans « Replay », la page de ses programmes passés.
@@ -154,16 +160,15 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   Widget build(BuildContext context) {
     final catalog = ref.watch(liveCatalogProvider);
     final television = ref.watch(televisionProvider);
-    final scheme = Theme.of(context).colorScheme;
     final visible =
         ref.watch(liveTabCategoriesProvider).value ?? const <Category>[];
     // Après un changement de compte ou de filtre, l'ancienne sélection peut
     // avoir disparu : la première catégorie visible la remplace. Jamais
-    // « Replay » : à l'arrivée, une chaîne touchée ouvre le direct. Jamais
-    // « Guide », qui n'est pas une catégorie.
+    // « Replay » : à l'arrivée, une chaîne touchée ouvre le direct. Jamais un
+    // guide, qui n'est pas une catégorie.
     _replaceVanished(visible);
     if (visible.isNotEmpty) _shown = visible;
-    final choices = visible.where((c) => c.id != guideCategory.id);
+    final choices = visible.where((c) => !isGuideEntry(c.id));
     final selected =
         choices.where((c) => c.id == _selectedId).firstOrNull ??
         choices.where((c) => c.id != replayCategory.id).firstOrNull ??
@@ -172,17 +177,6 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     // une entrée en tête, sans changer la liste affichée.
     _selectedId = selected?.id ?? _selectedId;
     final actions = [
-      // Avec son texte : l'icône seule n'était pas claire (D-098).
-      TextButton.icon(
-        key: const ValueKey('live.guide.open'),
-        style: TextButton.styleFrom(
-          backgroundColor: scheme.secondaryContainer,
-          foregroundColor: scheme.onSecondaryContainer,
-        ),
-        icon: const Icon(Icons.view_timeline),
-        label: const Text('Guide TV'),
-        onPressed: selected == null ? null : () => openGuide(context, selected),
-      ),
       IconButton(
         key: const ValueKey('live.refresh'),
         tooltip: 'Actualiser',

@@ -32,6 +32,7 @@ import '../support/fake_downloads.dart';
 import '../support/fake_playback.dart';
 import '../support/fake_server.dart';
 import '../support/fixed_guide.dart';
+import '../support/open_guide.dart';
 import '../support/settle.dart';
 
 /// Grille dans le passé des chaînes à archive (S090).
@@ -201,8 +202,7 @@ void main() {
       ),
     );
     await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('live.guide.open')));
-    await settle(tester);
+    await openGuideEntry(tester);
   }
 
   Finder byKey(String key) => find.byKey(ValueKey(key));

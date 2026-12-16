@@ -175,8 +175,8 @@ class _GuideCellState extends ConsumerState<GuideCell> {
                       TextSpan(
                         children: [
                           if (when == AiringState.replay)
-                            programmeMark(Icons.replay, 'Replay'),
-                          if (watched) programmeMark(Icons.check_circle, 'Vu'),
+                            _mark(Icons.replay, 'Replay'),
+                          if (watched) _mark(Icons.check_circle, 'Vu'),
                           TextSpan(
                             text:
                                 programme?.title ??
@@ -224,9 +224,8 @@ class _GuideCellState extends ConsumerState<GuideCell> {
   }
 }
 
-/// Marque devant le titre d'un programme (⟲, coche), dans la grille et dans
-/// les colonnes.
-WidgetSpan programmeMark(IconData icon, String label) => WidgetSpan(
+/// Marque devant le titre d'un programme (⟲, coche).
+WidgetSpan _mark(IconData icon, String label) => WidgetSpan(
   alignment: PlaceholderAlignment.middle,
   child: Padding(
     padding: const EdgeInsets.only(right: 4),

@@ -260,7 +260,7 @@ void main() {
       expect(byKey('live.categoryTile.104'), findsOneWidget);
 
       await press(LogicalKeyboardKey.arrowRight);
-      // 1re entrée du panneau : « Guide » (S090), la 104 reste affichée.
+      // 1re entrée du panneau : « Guide en grille », la 104 reste affichée.
       expect(where(), 'live.categoryTile.guide');
       await press(LogicalKeyboardKey.arrowRight);
       expect(where(), startsWith('live.channel.'));
@@ -472,9 +472,9 @@ void main() {
               ),
         ),
       );
-      // Juste après « Guide » (S090).
+      // Juste après les deux guides.
       expect(
-        (tiles.elementAt(1).key! as ValueKey<String>).value,
+        (tiles.elementAt(2).key! as ValueKey<String>).value,
         'live.categoryTile.favorites',
       );
 
@@ -650,15 +650,20 @@ void main() {
       expect(byKey('live.categoryTile.recent'), findsNothing);
 
       await watched(tester, ['9001', '9003']);
-      // Juste après « Guide » (S090).
-      expect(categories(tester).elementAt(1), 'recent');
+      // Juste après les deux guides.
+      expect(categories(tester).elementAt(2), 'recent');
       unawaited(
         container(tester)
             .read(libraryProvider.notifier)
             .addChannelFavorite(id: '9002', name: 'Chaîne 2 HD'),
       );
       await settle(tester);
-      expect(categories(tester).take(3), ['guide', 'favorites', 'recent']);
+      expect(categories(tester).take(4), [
+        'guide',
+        'guideColumns',
+        'favorites',
+        'recent',
+      ]);
 
       await tap(tester, 'live.categoryTile.recent');
       expect(byKey('live.channel.9002'), findsNothing);
@@ -973,8 +978,13 @@ void main() {
         'ouverte à l\'arrivée', (tester) async {
       await pump(tester);
       // 9001 et 9002 (catégorie 104) ont une archive.
-      // Après « Guide » (S090).
-      expect(categories(tester).take(3), ['guide', 'replay', '104']);
+      // Après les deux guides.
+      expect(categories(tester).take(4), [
+        'guide',
+        'guideColumns',
+        'replay',
+        '104',
+      ]);
       // L'arrivée reste sur la 1re vraie catégorie : le direct.
       expect(byKey('live.channel.9003'), findsOneWidget);
 
@@ -987,7 +997,13 @@ void main() {
             .addRecentChannel(id: '9006', name: 'Récente'),
       );
       await settle(tester);
-      expect(categories(tester).take(4), ['guide', 'recent', 'replay', '104']);
+      expect(categories(tester).take(5), [
+        'guide',
+        'guideColumns',
+        'recent',
+        'replay',
+        '104',
+      ]);
     });
 
     testWidgets('sans chaîne à archive dans les catégories visibles : pas '
@@ -1046,8 +1062,10 @@ void main() {
   group('en-tête de l’app (S090)', () {
     shell.setUpCatalogApp();
 
-    testWidgets('téléphone 360 dp : « Guide TV » lisible, le titre reste dans '
-        'l’en-tête avec les boutons de l’app, rien ne déborde', (tester) async {
+    testWidgets('téléphone 360 dp : le titre reste dans l’en-tête avec les '
+        'boutons de l’app, sans bouton de guide, rien ne déborde', (
+      tester,
+    ) async {
       await shell.pumpApp(
         tester,
         size: const Size(360, 740),
@@ -1055,11 +1073,10 @@ void main() {
       );
       await tester.tap(byKey('shell.tabLive'));
       await settle(tester);
-      final button = tester.getRect(byKey('live.guide.open'));
-      final label = tester.getRect(find.text('Guide TV'));
+      final button = tester.getRect(byKey('live.refresh'));
       final title = tester.getRect(find.text('TV').first);
-      expect(button.contains(label.topLeft), isTrue);
-      expect(button.contains(label.bottomRight), isTrue);
+      expect(byKey('live.guide.open'), findsNothing);
+      expect(find.text('Guide TV'), findsNothing);
       expect(title.left, greaterThanOrEqualTo(0));
       expect(title.right, lessThanOrEqualTo(button.left));
       expect(button.right, lessThanOrEqualTo(360));
@@ -1077,29 +1094,7 @@ void main() {
       return key is ValueKey<String> ? key.value : null;
     }
 
-    testWidgets('bouton « Guide TV » : texte et icône, ouvre la grille de la '
-        'catégorie affichée', (tester) async {
-      await pump(tester);
-      expect(
-        find.descendant(
-          of: byKey('live.guide.open'),
-          matching: find.text('Guide TV'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: byKey('live.guide.open'),
-          matching: find.byIcon(Icons.view_timeline),
-        ),
-        findsOneWidget,
-      );
-      await tap(tester, 'live.guide.open');
-      expect(byKey('live.guide'), findsOneWidget);
-      expect(find.text('Guide · FRANCE'), findsOneWidget);
-    });
-
-    testWidgets('« Guide » n’est jamais la catégorie d’arrivée ni de repli', (
+    testWidgets('un guide n’est jamais la catégorie d’arrivée ni de repli', (
       tester,
     ) async {
       await pump(
@@ -1110,10 +1105,11 @@ void main() {
       bool selected(String id) =>
           tester.widget<ListTile>(byKey('live.categoryTile.$id')).selected;
       expect(selected('guide'), isFalse);
+      expect(selected('guideColumns'), isFalse);
       expect(selected('104'), isTrue);
       expect(byKey('live.channel.9003'), findsOneWidget);
       // La catégorie affichée disparaît (filtre) : le repli n'est pas
-      // « Guide » non plus.
+      // un guide non plus.
       final container = ProviderScope.containerOf(
         tester.element(find.byType(LiveScreen)),
       );
@@ -1128,80 +1124,92 @@ void main() {
       await settle(tester);
       expect(byKey('live.categoryTile.104'), findsNothing);
       expect(selected('guide'), isFalse);
+      expect(selected('guideColumns'), isFalse);
       expect(byKey('live.guide'), findsNothing);
       expect(find.byType(ChannelTile), findsWidgets);
     });
 
-    testWidgets('entrée « Guide » en tête : ouvre la grille sans changer la '
-        'catégorie, le focus revient sur l’entrée', (tester) async {
-      await pump(
-        tester,
-        size: const Size(960, 540),
-        overrides: [televisionProvider.overrideWithValue(true)],
-      );
-      final first = tester
+    const entries = {
+      'guide': ('Guide en grille', Icons.view_timeline, 'live.guide.grid'),
+      'guideColumns': ('Guide en colonnes', Icons.view_column, 'live.columns'),
+    };
+
+    /// Les deux premières entrées de la liste [prefix], chacune avec son nom
+    /// et son icône.
+    void expectEntries(WidgetTester tester, String prefix) {
+      final tiles = tester
           .widgetList<ListTile>(find.byType(ListTile))
           .map((t) => t.key)
           .whereType<ValueKey<String>>()
-          .firstWhere((k) => k.value.startsWith('live.categoryTile.'));
-      expect(first.value, 'live.categoryTile.guide');
-      expect(
-        find.descendant(
-          of: byKey('live.categoryTile.guide'),
-          matching: find.byIcon(Icons.view_timeline),
-        ),
-        findsOneWidget,
-      );
+          .where((k) => k.value.startsWith(prefix));
+      expect(tiles.take(2).map((k) => k.value), [
+        for (final id in entries.keys) '$prefix$id',
+      ]);
+      for (final MapEntry(key: id, value: (name, icon, _)) in entries.entries) {
+        for (final part in [find.text(name), find.byIcon(icon)]) {
+          expect(
+            find.descendant(of: byKey('$prefix$id'), matching: part),
+            findsOneWidget,
+          );
+        }
+      }
+    }
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
-      Focus.of(
-        tester.element(
+    for (final MapEntry(key: id, value: (name, _, view)) in entries.entries) {
+      testWidgets('entrée « $name » : ouvre sa présentation sans changer la '
+          'catégorie, le focus revient sur l’entrée', (tester) async {
+        await pump(
+          tester,
+          size: const Size(960, 540),
+          overrides: [televisionProvider.overrideWithValue(true)],
+        );
+        expectEntries(tester, 'live.categoryTile.');
+        final tile = byKey('live.categoryTile.$id');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        Focus.of(
+          tester.element(find.descendant(of: tile, matching: find.text(name))),
+        ).requestFocus();
+        await settle(tester);
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await settle(tester);
+        expect(byKey('live.guide'), findsOneWidget);
+        expect(byKey(view), findsOneWidget);
+        expect(find.text('Guide · FRANCE'), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle(tester);
+        expect(byKey('live.guide'), findsNothing);
+        expect(where(), 'live.categoryTile.$id');
+        // La catégorie affichée n'a pas changé.
+        expect(byKey('live.channel.9003'), findsOneWidget);
+        final selected = tester.widget<ListTile>(
+          byKey('live.categoryTile.104'),
+        );
+        expect(selected.selected, isTrue);
+      });
+
+      testWidgets('téléphone : « $name » en tête du panneau, ouvre sa '
+          'présentation sans changer la catégorie', (tester) async {
+        await pump(tester, size: const Size(360, 740));
+        await tap(tester, 'live.categoryPicker');
+        expectEntries(tester, 'live.categorySheetTile.');
+        await tap(tester, 'live.categorySheetTile.$id');
+        expect(byKey('live.guide'), findsOneWidget);
+        expect(byKey(view), findsOneWidget);
+        expect(find.text('Guide · FRANCE'), findsOneWidget);
+
+        await tester.pageBack();
+        await settle(tester);
+        expect(byKey('live.guide'), findsNothing);
+        expect(
           find.descendant(
-            of: byKey('live.categoryTile.guide'),
-            matching: find.text('Guide'),
+            of: byKey('live.categoryPicker'),
+            matching: find.text('FRANCE'),
           ),
-        ),
-      ).requestFocus();
-      await settle(tester);
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await settle(tester);
-      expect(byKey('live.guide'), findsOneWidget);
-      expect(find.text('Guide · FRANCE'), findsOneWidget);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await settle(tester);
-      expect(byKey('live.guide'), findsNothing);
-      expect(where(), 'live.categoryTile.guide');
-      // La catégorie affichée n'a pas changé.
-      expect(byKey('live.channel.9003'), findsOneWidget);
-      final selected = tester.widget<ListTile>(byKey('live.categoryTile.104'));
-      expect(selected.selected, isTrue);
-    });
-
-    testWidgets('téléphone : « Guide » en tête du panneau, ouvre la grille '
-        'sans changer la catégorie', (tester) async {
-      await pump(tester, size: const Size(360, 740));
-      await tap(tester, 'live.categoryPicker');
-      final first = tester
-          .widgetList<ListTile>(find.byType(ListTile))
-          .map((t) => t.key)
-          .whereType<ValueKey<String>>()
-          .firstWhere((k) => k.value.startsWith('live.categorySheetTile.'));
-      expect(first.value, 'live.categorySheetTile.guide');
-      await tap(tester, 'live.categorySheetTile.guide');
-      expect(byKey('live.guide'), findsOneWidget);
-      expect(find.text('Guide · FRANCE'), findsOneWidget);
-
-      await tester.pageBack();
-      await settle(tester);
-      expect(byKey('live.guide'), findsNothing);
-      expect(
-        find.descendant(
-          of: byKey('live.categoryPicker'),
-          matching: find.text('FRANCE'),
-        ),
-        findsOneWidget,
-      );
-    });
+          findsOneWidget,
+        );
+      });
+    }
   });
 }

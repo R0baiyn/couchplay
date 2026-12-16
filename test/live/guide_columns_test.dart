@@ -24,52 +24,41 @@ void main() {
   const unknown = Channel(id: '4', name: 'Quatre', epgChannelId: 'x');
 
   final kept = [p(-3, -1), p(-1, 1), p(1, 2)];
-  // 3 jours chargés : plus que les 2 jours d'archive.
-  final loaded = [for (var h = -72; h < -3; h++) p(h, h + 1), ...kept];
-  GuideColumns columns(
-    List<Channel> channels, {
-    List<Programme>? guide,
-    List<Programme>? past,
-  }) => GuideColumns(
-    channels,
-    guide: guideOf(guide ?? kept),
-    past: guideOf(past ?? guide ?? kept),
-    now: now,
-  );
+  GuideColumns columns(List<Channel> channels, {List<Programme>? guide}) =>
+      GuideColumns(channels, guide: guideOf(guide ?? kept), now: now);
   List<String> titles(List<Programme> list) => [for (final p in list) p.title];
 
-  test('passé : limite de l’archive, sinon ce que le guide garde', () {
-    final c = columns([plain, archived, silent, unknown], past: loaded);
-    expect(titles(c.programmes(0)), ['-3', '-1', '1']);
-    expect(c.programmes(1).first.title, '-48');
-    expect(c.programmes(1), hasLength(45 + 3));
+  test('sans passé : du programme en cours au dernier, archive ou pas', () {
+    final c = columns([plain, archived, silent, unknown]);
+    expect(titles(c.programmes(0)), ['-1', '1']);
+    expect(titles(c.programmes(1)), ['-1', '1']);
     expect(c.programmes(2), isEmpty);
     expect(c.programmes(3), isEmpty);
+    // Un trou : le prochain. Tout est fini : rien.
+    expect(
+      titles(columns([plain], guide: [p(-3, -1), p(1, 2)]).programmes(0)),
+      ['1'],
+    );
+    expect(
+      columns([plain], guide: [p(-3, -2), p(-2, -1)]).programmes(0),
+      isEmpty,
+    );
   });
 
-  test('programme en cours, sinon le prochain, sinon le dernier', () {
-    Programme? current(List<Programme> list) =>
-        columns([plain], guide: list).current(0, now);
+  test('programme en cours à une heure donnée, sinon le prochain, sinon le '
+      'dernier', () {
+    Programme? current(List<Programme> list, [int hours = 0]) => columns([
+      plain,
+    ], guide: list).current(0, now.add(Duration(hours: hours)));
     expect(current(kept)?.title, '-1');
     expect(current([p(-3, -1), p(1, 2)])?.title, '1');
-    expect(current([p(-3, -2), p(-2, -1)])?.title, '-2');
     expect(current(const []), isNull);
     // Bornes : fini à l'heure pile, le suivant est en cours.
     expect(current([p(-1, 0), p(0, 1)])?.title, '0');
+    // Le guide resté ouvert : le suivant, puis le dernier, même fini.
+    expect(current(kept, 1)?.title, '1');
+    expect(current(kept, 5)?.title, '1');
   });
-
-  test(
-    'passé manquant : chaîne à archive dont la limite n’est pas atteinte',
-    () {
-      final c = columns([plain, archived, silent, unknown]);
-      expect(
-        [for (var i = 0; i < 4; i++) c.missesPast(i)],
-        [false, true, false, false],
-      );
-      expect(columns([archived], past: loaded).missesPast(0), isFalse);
-      expect(columns([archived], guide: const []).missesPast(0), isTrue);
-    },
-  );
 
   group('place tenue', () {
     final c = columns([plain, archived, silent]);
@@ -79,6 +68,16 @@ void main() {
       expect(c.locate(film, 2, now), (column: 0, spot: film));
       final header = headerSpot(silent);
       expect(c.locate(header, 0, now), (column: 2, spot: header));
+    });
+
+    test('programme fini depuis l’ouverture : celui en cours', () {
+      final held = programmeSpot(plain, kept[1]);
+      expect(c.locate(held, 0, now)?.spot, held);
+      final later = now.add(const Duration(minutes: 61));
+      expect(c.locate(held, 0, later)?.spot, programmeSpot(plain, kept[2]));
+      // Le dernier, fini lui aussi, reste la place de sa colonne.
+      final last = programmeSpot(plain, kept[2]);
+      expect(c.locate(last, 0, now.add(const Duration(hours: 5)))?.spot, last);
     });
 
     test('programme parti : celui en cours de la même chaîne', () {

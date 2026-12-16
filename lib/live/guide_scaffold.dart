@@ -1,19 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../accounts/app_settings.dart';
 import '../server/models.dart';
 import '../television.dart';
 import 'guide_columns_view.dart';
 
-/// Écran du guide de [category] : ses boutons, et la présentation choisie
-/// (`AppSettings.guideColumns`), les colonnes ou la [grid].
-class GuideScaffold extends ConsumerStatefulWidget {
+/// Écran du guide de [category] : ses boutons, et la présentation choisie,
+/// les colonnes ou la [grid].
+class GuideScaffold extends StatefulWidget {
   const GuideScaffold({
     super.key,
     required this.category,
     required this.grid,
     required this.onGridNow,
+    required this.onLayout,
   });
 
   final Category category;
@@ -24,11 +23,14 @@ class GuideScaffold extends ConsumerStatefulWidget {
   /// Ramène la grille à maintenant et lui donne le focus.
   final VoidCallback onGridNow;
 
+  /// Change de présentation.
+  final VoidCallback onLayout;
+
   @override
-  ConsumerState<GuideScaffold> createState() => _GuideScaffoldState();
+  State<GuideScaffold> createState() => _GuideScaffoldState();
 }
 
-class _GuideScaffoldState extends ConsumerState<GuideScaffold> {
+class _GuideScaffoldState extends State<GuideScaffold> {
   final _nowFocus = FocusNode();
   final _columns = GlobalKey<GuideColumnsViewState>();
 
@@ -36,17 +38,6 @@ class _GuideScaffoldState extends ConsumerState<GuideScaffold> {
   void dispose() {
     _nowFocus.dispose();
     super.dispose();
-  }
-
-  /// L'autre présentation, ouverte sur maintenant (les colonnes s'y ouvrent
-  /// d'elles-mêmes).
-  void _changeLayout() {
-    final columns = widget.grid != null;
-    ref.read(appSettingsProvider.notifier).setGuideColumns(columns);
-    if (columns) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.onGridNow();
-    });
   }
 
   /// ↓ depuis les boutons : la colonne quittée, pas la plus proche.
@@ -77,7 +68,7 @@ class _GuideScaffoldState extends ConsumerState<GuideScaffold> {
               onNow: () => grid == null
                   ? _columns.currentState?.goNow()
                   : widget.onGridNow(),
-              onLayout: _changeLayout,
+              onLayout: widget.onLayout,
             ),
           ],
         ),

@@ -3,8 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../focus_ring.dart';
 import '../format.dart';
-import '../library/library.dart';
-import '../library/library_store.dart';
 import '../remote_keys.dart';
 import 'channel.dart';
 import 'guide.dart';
@@ -12,15 +10,10 @@ import 'guide_cell_view.dart';
 import 'guide_columns.dart';
 import 'guide_grid_view.dart';
 import 'live_providers.dart';
-import 'replay_providers.dart';
 
 /// Ce que les cartes et les en-têtes demandent au guide en colonnes.
 final class ColumnSpots {
-  ColumnSpots({
-    required this.onFocused,
-    required this.onOpen,
-    required this.toHeader,
-  });
+  ColumnSpots({required this.onFocused, required this.onOpen});
 
   /// Nœud de focus de chaque place construite.
   final nodes = <ColumnSpot, FocusNode>{};
@@ -31,13 +24,9 @@ final class ColumnSpots {
   /// sinon le détail du programme.
   final void Function(ColumnSpot spot, Channel channel, Programme? programme)
   onOpen;
-
-  /// OK maintenu ou Menu sur une carte : l'en-tête de sa chaîne.
-  final void Function(Channel channel) toHeader;
 }
 
-/// Haut d'une colonne : logo et nom de la chaîne, OK ouvre le lecteur. OK
-/// maintenu n'y fait rien : il peut finir là en venant d'une carte.
+/// Haut d'une colonne : logo et nom de la chaîne, OK ouvre le lecteur.
 class GuideColumnHeader extends StatelessWidget {
   const GuideColumnHeader({
     super.key,
@@ -60,17 +49,15 @@ class GuideColumnHeader extends StatelessWidget {
         spots: spots,
         color: Theme.of(context).colorScheme.surfaceContainer,
         onTap: () => spots.onOpen(spot, channel, null),
-        onHold: () {},
-        child: GuideChannelLabel(channel: channel),
+        child: GuideChannelLabel(channel: channel, archive: false),
       ),
     );
   }
 }
 
 /// Un programme d'une colonne : heure de début (et jour, hors
-/// d'aujourd'hui), titre, avancement s'il est
-/// en cours, mêmes marques que la grille (⟲, coche, petite barre d'un replay
-/// commencé, grisé sans replay). Sans programme : « Pas de programme ».
+/// d'aujourd'hui), titre, avancement s'il est en cours ; grisé s'il a fini
+/// depuis l'ouverture du guide. Sans programme : « Pas de programme ».
 /// Toutes les cartes ont la même taille ([heightOf]).
 class GuideColumnCard extends ConsumerWidget {
   const GuideColumnCard({
@@ -96,8 +83,8 @@ class GuideColumnCard extends ConsumerWidget {
     final state = ref.watch(
       guideClockProvider.select((at) => airingState(programme, channel, at)),
     );
-    // Sans axe des heures, une archive de plusieurs jours se lirait mal : le
-    // jour aussi, hors d'aujourd'hui.
+    // Sans axe des heures, plusieurs jours de guide se liraient mal : le jour
+    // aussi, hors d'aujourd'hui.
     final today =
         programme == null ||
         ref.watch(
@@ -106,35 +93,18 @@ class GuideColumnCard extends ConsumerWidget {
                 DateUtils.isSameDay(programme.start.toLocal(), at.toLocal()),
           ),
         );
-    final loading =
-        programme == null &&
-        ref.watch(guidePastProvider.select((ids) => ids.contains(channel.id)));
-    final progress = programme != null && state == AiringState.replay
-        ? ref.watch(
-            libraryProvider.select(
-              (l) =>
-                  l.progress[PlayItem.replayKey(channel.id, programme.start)],
-            ),
-          )
-        : null;
-    final watched = progress?.watched ?? false;
-    final seen = watched || programme == null
-        ? 0.0
-        : (progress?.position.inSeconds ?? 0) /
-              programme.stop.difference(programme.start).inSeconds;
     final scheme = Theme.of(context).colorScheme;
-    final greyed = state == AiringState.past || state == AiringState.empty;
+    final greyed = state != AiringState.onAir && state != AiringState.future;
     final title = scheme.onSurface.withValues(alpha: greyed ? 0.45 : 1);
     return _Spot(
       spot: spot,
       spots: spots,
       color: switch (state) {
-        AiringState.empty || AiringState.past => scheme.surfaceContainerLow,
         AiringState.onAir => scheme.primaryContainer,
-        _ => scheme.surfaceContainerHigh,
+        AiringState.future => scheme.surfaceContainerHigh,
+        _ => scheme.surfaceContainerLow,
       },
       onTap: () => spots.onOpen(spot, channel, programme),
-      onHold: () => spots.toHeader(channel),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         child: Column(
@@ -156,28 +126,15 @@ class GuideColumnCard extends ConsumerWidget {
                 ),
               ),
             Expanded(
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    if (state == AiringState.replay)
-                      programmeMark(Icons.replay, 'Replay'),
-                    if (watched) programmeMark(Icons.check_circle, 'Vu'),
-                    TextSpan(
-                      text:
-                          programme?.title ??
-                          (loading ? 'Chargement…' : 'Pas de programme'),
-                    ),
-                  ],
-                ),
+              child: Text(
+                programme?.title ?? 'Pas de programme',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: title),
               ),
             ),
             if (programme != null && state == AiringState.onAir)
-              _OnAirBar(programme: programme)
-            else if (seen > 0)
-              LinearProgressIndicator(value: seen, minHeight: 2),
+              _OnAirBar(programme: programme),
           ],
         ),
       ),
@@ -209,15 +166,15 @@ class _Spot extends StatefulWidget {
     required this.spots,
     required this.color,
     required this.onTap,
-    required this.onHold,
     required this.child,
   });
 
   final ColumnSpot spot;
   final ColumnSpots spots;
   final Color color;
+
+  /// Toucher ou OK ; OK maintenu ou Menu : la même chose, une seule fois.
   final VoidCallback onTap;
-  final VoidCallback onHold;
   final Widget child;
 
   @override
@@ -263,7 +220,7 @@ class _SpotState extends State<_Spot> {
       borderRadius: BorderRadius.circular(6),
       child: RemoteKeys(
         onTap: widget.onTap,
-        onMenu: widget.onHold,
+        onMenu: widget.onTap,
         child: InkWell(
           focusNode: _focus,
           borderRadius: BorderRadius.circular(6),

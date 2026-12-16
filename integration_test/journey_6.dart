@@ -101,7 +101,7 @@ void main() {
     await waitFor(tester, byKey('live.categoryTile.104'));
     await tester.tap(byKey('live.categoryTile.104'));
     await waitFor(tester, byKey('live.channel.$_channel'));
-    await tester.tap(byKey('live.guide.open'));
+    await tester.tap(byKey('live.categoryTile.guide'));
     await waitSettled(tester, byKey('live.guide'));
     final cells = byKeyPrefix('live.guide.$_channel.');
     await waitUntil(

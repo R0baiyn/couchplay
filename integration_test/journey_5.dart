@@ -127,7 +127,7 @@ void main() {
     await tester.tap(byKey('live.categoryTile.104'));
     // La 9002 n'est ni favorite ni récente : la catégorie est bien là.
     await waitFor(tester, byKey('live.channel.9002'));
-    await tester.tap(byKey('live.guide.open'));
+    await tester.tap(byKey('live.categoryTile.guide'));
     await waitSettled(tester, byKey('live.guide'));
     final cell = byKeyPrefix('live.guide.9001.');
     await waitUntil(
@@ -165,12 +165,28 @@ void main() {
     await waitFor(tester, byKey('live.guide.grid'));
     await settledPageBack(tester);
 
+    // L'autre entrée de la liste ouvre les colonnes, sur le programme en
+    // cours de la 1re chaîne.
+    await waitUntil(
+      tester,
+      () => byKey('live.guide').evaluate().isEmpty,
+      what: 'la grille est fermée',
+    );
+    await tester.tap(byKey('live.categoryTile.guideColumns'));
+    await waitSettled(tester, byKey('live.guide'));
+    await waitUntil(
+      tester,
+      () => focused(byKeyPrefix('live.columns.9001.')),
+      what: 'le focus sur un programme de la 1re chaîne',
+    );
+    await settledPageBack(tester);
+
     // 7. Recherche : la section « Chaînes », la puce « TV », puis le lecteur.
     await waitFor(tester, byKey('shell.tabSearch'));
     await waitUntil(
       tester,
       () => byKey('live.guide').evaluate().isEmpty,
-      what: 'la grille est fermée',
+      what: 'le guide est fermé',
     );
     await tester.tap(byKey('shell.tabSearch'));
     await waitFor(tester, byKey('search.field'));
