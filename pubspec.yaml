@@ -2,7 +2,7 @@ name: couchplay
 description: "Lecteur vidéo personnel."
 publish_to: 'none'
 
-version: 1.5.2+26
+version: 1.5.3+28
 
 environment:
   sdk: ^3.13.7
