@@ -300,11 +300,21 @@ void main() {
     await h.container.read(accountsProvider.notifier).activate('b');
     await h.until(() => h.entries.isEmpty);
 
-    // Transfert arrêté : fichier fermé, effaçable.
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    // Transfert arrêté : fichier fermé, effaçable (refusé par Windows tant
+    // qu'il est ouvert).
     final part = h.video('a', 'movie-1.mkv.part');
-    expect(part.lengthSync(), greaterThan(0));
-    part.deleteSync();
+    var length = 0;
+    await h.until(() {
+      if (!part.existsSync()) return true;
+      length = part.lengthSync();
+      try {
+        part.deleteSync();
+      } on FileSystemException {
+        // Pas encore fermé.
+      }
+      return !part.existsSync();
+    });
+    expect(length, greaterThan(0));
     // Le compte b a sa propre file, vide.
     expect(h.container.read(downloadsProvider).entries, isEmpty);
   });
@@ -430,6 +440,7 @@ void main() {
       h.server.poster = Uint8List.fromList('<html>portail</html>'.codeUnits);
       await h.notifier.add([film]);
       await h.until(() => h.status('1') == DownloadStatus.ready);
+      await h.until(() => h.server.posters.isNotEmpty);
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(h.server.posters, hasLength(1));
       expect(files(h), {'movie-1.mkv'});
@@ -521,16 +532,17 @@ void main() {
         addTearDown(closeJournal);
         await h.notifier.add([film]);
         await h.until(() => h.status('1') == DownloadStatus.ready);
-        await h.until(() => h.server.posters.isNotEmpty);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        await flushJournal();
+        // Le refus de l'affiche est écrit dans le journal en fond.
+        await h.until(
+          () =>
+              journal.existsSync() &&
+              journal.readAsStringSync().contains(
+                'Affiche non téléchargée : $cause',
+              ),
+        );
 
         expect(files(h), {'movie-1.mkv'});
         expect(h.notifier.posterOf(film), isNull);
-        expect(
-          journal.readAsStringSync(),
-          contains('Affiche non téléchargée : $cause'),
-        );
       });
     }
 
